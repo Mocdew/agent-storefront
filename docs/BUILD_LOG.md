@@ -213,7 +213,14 @@ Every Amplify step below followed the `aws-amplify` skill's references: `core-va
 
 **A real assistant** (PLAN.md's finish line for week 2)
 - A demo business, `demo-barbershop-austin` ("Demo Barbershop", Austin, TX), was published on preview under an `@example.com` owner. The owner then adds the preview `/api/mcp` URL to Claude as a custom connector (Customize > Connectors > Add custom connector, sign-in method "No sign-in"; the Free plan allows one) and books through it.
-- Result: waiting on the owner.
+- **Result: it booked.** The owner confirmed that Claude found the demo business and booked a slot through the connector.
+  - The database agrees. It was read back as `service_role`, with `createClient` and `fromNodeProviderChain()` as `backend-sdk-admin.md` shows, because `db query` needs Docker. The rows show that `Anthropic/ClaudeAI/1.0.0` called `find_businesses`, then `check_availability`, then `book_appointment`, all with outcome `ok` or `confirmed`.
+  - The booking is a confirmed Haircut for 2:00 PM Chicago time the next day, with `source = 'agent'` and `agent_client = 'Anthropic/ClaudeAI/1.0.0'`.
+  - Claude took the `service_id` from `find_businesses` and didn't need `get_business`. The customer's name and contact weren't read.
+- Cleanup:
+  - Deleting the demo owner removed the business, with its booking and events.
+  - Six `agent_events` rows from the test clients that named no business (`e2e-mcp`, and two one-off checks) were deleted by `agent_client`.
+  - Preview now has 0 businesses, services and bookings. The one row left in `agent_events` is Claude's search, which holds no customer data.
 
 **Left out, and open items**
 - **Customer email notifications** are left out this week. They need Amazon SES and the owner's go-ahead, though PLAN.md lists them under week 2. Customers get the confirmation code and manage link on screen, or from their assistant.
