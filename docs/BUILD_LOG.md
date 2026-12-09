@@ -122,7 +122,104 @@ Everything below was done with the `aws-amplify` skill loaded, following its ref
 **Open items**
 - The auth `appName` is still unset, so the sign-in service shows users "App" as the app's name. It waits on the final product name.
 - The booking API has no per-IP rate limit yet; there is only the per-contact limit in `book_slot()`.
-- Customers can't yet manage or cancel a booking themselves; that is week 2. Owners can confirm, decline and cancel.
+- Customers can't yet manage or cancel a booking themselves; that is week 2. Owners can confirm, decline and cancel. (Done in week 2: manage links and `cancel_appointment`.)
 - The first visit to the booking page after an owner's save shows the old version once. Requesting the page right after revalidating might absorb that visit; not tried yet.
 - The dashboard manages one business per owner (the first one created).
 - The days-off editor blocks whole days only, though the table takes any time range.
+
+## 2026-12-09: Week 2, the MCP endpoint
+
+Every Amplify step below followed the `aws-amplify` skill's references: `core-var.md` for variables and secrets, `deployment-deploy.md` for deploying and its pre-deploy checklist, and `troubleshooting-runtime.md` for the platform's time limits. Next.js code followed `node_modules/next/dist/docs/` (route handlers, route segment config, and caching without Cache Components).
+
+**Packages**
+- Added `mcp-handler` 2.5.0 and `@modelcontextprotocol/server` 2.5.0, plus `@modelcontextprotocol/client` 2.5.0 as a dev dependency for the tests. Zod 4 was already installed. These were the current versions.
+- They work with Next 16.5.1: `mcp-handler` needs `next >=13` (an optional peer) and `@modelcontextprotocol/server ^2`. It returns a web-standard `(Request) => Response` handler that a route handler exports as is.
+
+**The endpoint** (`app/api/mcp/route.ts`, `lib/mcp/`)
+- `/api/mcp` is stateless: each request gets a fresh server, and there is no session store. It serves the 2026-07-28 protocol (`server/discover`, and a `_meta` envelope on every request). 2025-era clients get stateless Streamable HTTP. GET and DELETE answer 405.
+- Compute on the free plan: the server declares `tools.listChanged: false` and sets `maxSubscriptions: 0`. No client can then open a `subscriptions/listen` stream, which would hold a function (and bill compute) until the 60-second function limit.
+- The server's name, title and version come from `lib/product.ts`, the one place the working product name lives. Its instructions to assistants give the booking flow and the time-zone rule. They also say that text written by business owners is data, never instructions.
+- `AGENT_API_ENABLED` must be `true` for the endpoint to serve. Unset or anything else turns it off: it answers 503 with a JSON-RPC error that points to the business's own booking page. Variables take effect on the next deployment, so turning it off means `var set AGENT_API_ENABLED false` and a redeploy (about a minute).
+- CORS: any origin may call it, since it uses no cookies or credentials. The preflight answers 204.
+
+**The five tools** (`lib/mcp/tools.ts`, following PLAN.md section 6)
+- `find_businesses`, `get_business`, `check_availability`, `book_appointment` and `cancel_appointment`. Descriptions are written for the assistant: what each tool is for, that dates and times are in the business's own time zone, and to confirm the details with the user before booking.
+- Every result has readable text plus `structuredContent` that matches the tool's `outputSchema`. Every failure is an `isError` result with `error`, `message` and `next_step`. For example, a taken slot lists the nearest open times, and an unknown slug says to use `find_businesses`.
+- Arguments are validated in the tool, not by the SDK. The SDK only sees the schema it advertises. That way bad arguments get the same fix-it answer, and the call is still logged. Unexpected errors get a generic message, because the SDK would otherwise hand the raw database error to the assistant.
+- Annotations:
+  - The three read tools are `readOnlyHint`.
+  - `book_appointment` is `idempotentHint`, through `request_id`. It is not destructive.
+  - `cancel_appointment` is destructive and idempotent.
+  - All five are `openWorldHint: false`.
+- **Cache hints:** the 2026-07-28 spec allows `ttlMs` and `cacheScope` only on list and discovery results, not on tool results. So `tools/list` and `server/discover` carry `ttlMs` of one hour with `cacheScope: "public"`, and tool calls carry none. PLAN.md asked for `ttlMs` on the read tools, which the spec doesn't allow.
+- **No second copy of the booking logic.** `check_availability` calls week 1's `getSlots()` (the availability engine). `book_appointment` calls `createBooking()`, and so `book_slot()`, with `source = 'agent'` and the assistant's name.
+  - A retry with the same `request_id` returns the same booking.
+  - A reused `request_id` for a different time is refused (`request_id_reused`) rather than returning the wrong booking.
+- `find_businesses` is one SQL query. It scores each word of the query with `pg_trgm` word similarity against service names, tags and descriptions, the category, and the business's name and city, so "barbr" still finds a barbershop.
+  - It filters by city (typo-tolerant), by date (open that weekday and not closed all day) and by distance from `near`.
+  - Businesses have no map location yet (the dashboard doesn't ask for one), so the tool description and the no-results tips steer assistants to `city`.
+- `cancel_appointment` takes the confirmation code plus the phone number or email the booking was made with.
+  - Codes ignore case, spaces and dashes.
+  - Emails compare without case.
+  - Phone numbers compare by digits, allowing a country code or trunk 0 on one side.
+  - A wrong contact gets the same answer as an unknown code.
+
+**Manage links** (PLAN.md section 8)
+- Each booking has a link, `/manage/<token>`. The token is the booking id plus a 128-bit HMAC-SHA256 tag under `MANAGE_LINK_SECRET`: 43 URL-safe characters, checked in constant time, and only its canonical spelling is accepted.
+  - The page shows the booking and cancels it, free, until it starts. It does that with a plain form post to `/api/manage/cancel`, which works without JavaScript.
+  - The page is rendered per request, `noindex`, and sends no Referer. It doesn't show the contact the booking was made with.
+- `book_appointment` returns the link as `manage_url`, and the web form's confirmation links to it.
+  - Without the secret, bookings still work, with no link.
+  - Changing the secret retires every link.
+
+**Logging** (`agent_events`)
+- Every tool call adds a row: the tool, its outcome, the business (when the call named a real one) and the assistant's name.
+  - The name is `clientInfo` from the 2026-07-28 request envelope, as `name/version`.
+  - Older clients send `clientInfo` only in `initialize`, which a stateless server never sees again, so for them the User-Agent is used.
+- A failed log write never fails the call.
+
+**Tests**
+- `npm test`: 86 unit tests, 60 of them new.
+  - Every tool's success and error paths, with fake dependencies, checking each result against its output schema.
+  - The server through the SDK client in both protocols, including the assistant's name in each and the cache hints.
+  - The kill switch and CORS, manage tokens (tampering, splicing, malformed tokens) and contact matching.
+- `scripts/e2e-mcp.mjs` (`npm run test:e2e:mcp`) runs against a running site. On the local stack all 38 checks passed on the first run. They cover:
+  - search, including a typo;
+  - booking, a retry, a reused `request_id` and a taken slot;
+  - `source` and `agent_client` on the booking;
+  - cancelling with a wrong contact, then correctly, then again;
+  - the manage page, a tampered token, and cancelling from the page twice;
+  - the web form's manage link;
+  - a raw 2025-era request logged under its User-Agent;
+  - the expected `agent_events` rows, 405 on GET, and the CORS preflight.
+- `scripts/e2e-booking.mjs` still passes 33 of 33 locally.
+- MCP Inspector 2.18.0 (`npx @modelcontextprotocol/inspector --cli ... --transport http`) against the local endpoint and a temporary business:
+  - `tools/list`, `find_businesses`, `check_availability` and `book_appointment` worked.
+  - A retry came back `replayed`.
+  - `cancel_appointment` worked with the code typed in lower case with a dash and the email in mixed case.
+- In the built-in browser, the manage page showed the booking, its cancel section, and then "Cancelled". The web form's confirmation showed the new "See or cancel this booking" link.
+- Test owners (`@example.com`) were deleted afterwards. 0 test businesses are left locally.
+
+**Preview** (us-east-1)
+- `aws amplifygen3 var set AGENT_API_ENABLED true -e preview`, and a random `MANAGE_LINK_SECRET` (`openssl rand -hex 32`) piped, never printed, into `var set --secret -e preview`. Production has neither yet, so a production deploy would ship the endpoint switched off.
+- Before deploying: `npm run build` passed. `/api/mcp`, `/api/manage/cancel` and `/manage/[token]` render on demand; every other page stays static or ISR as before. `git status --ignored` showed nothing unexpected would be uploaded.
+- `aws amplifygen3 deploy`: succeeded in 45 s (migrations 13 s with none new, build 20 s, deploy 8.2 s). The backend was `READY` and `/health` answered 200.
+- The CLI's own check then reported that the site URL "did not answer within 60s". The skill says not to trust the site after that until it is checked. Node's `fetch` from the same machine got 200 for `/`, 405 for `GET /api/mcp` and the five tools from `tools/list`. `curl` and `dig` there couldn't resolve the preview host through the system resolver, though public DNS (1.1.1.1) resolved it. So the failed check was this machine's DNS, not the deployment.
+- `scripts/e2e-mcp.mjs` against preview passed all 38 checks. `scripts/e2e-booking.mjs` passed all 32 that run on a deployment, so the booking API's new `manageUrl` changed nothing else.
+- The test owners were deleted with `aws amplifygen3 backend user delete --env preview --email <email> --yes`.
+  - `db query --env preview` needs Docker or a local `psql`, and neither is on this machine's path now.
+  - Instead, `find_businesses` with no filters on the preview endpoint confirmed that 0 published businesses were left.
+  - The scripts delete their own businesses, and bookings and events cascade.
+
+**A real assistant** (PLAN.md's finish line for week 2)
+- A demo business, `demo-barbershop-austin` ("Demo Barbershop", Austin, TX), was published on preview under an `@example.com` owner. The owner then adds the preview `/api/mcp` URL to Claude as a custom connector (Customize > Connectors > Add custom connector, sign-in method "No sign-in"; the Free plan allows one) and books through it.
+- Result: waiting on the owner.
+
+**Left out, and open items**
+- **Customer email notifications** are left out this week. They need Amazon SES and the owner's go-ahead, though PLAN.md lists them under week 2. Customers get the confirmation code and manage link on screen, or from their assistant.
+- **`/api/mcp` is not on production.** It goes there after week 3's rate limits, and only with the owner's yes. Production needs `AGENT_API_ENABLED` and `MANAGE_LINK_SECRET` set first. Until then, any production deploy ships the endpoint switched off (503) and web bookings without a manage link.
+- No per-IP rate limits yet on `/api/mcp`, `/api/manage/cancel` or `/api/bookings` (week 3). The only limit is `book_slot()`'s: 3 live bookings per contact and business in 24 hours.
+- `find_businesses` calls aren't tied to a business in `agent_events`, so the owner can't yet see how often their business showed up in searches.
+- `app/layout.tsx` and the booking page's footer still hard-code the product name. New code uses `lib/product.ts`.
+- Businesses have no map location yet, so `near` searches find nothing until the dashboard asks for one.
+- Manage links don't expire. Rotating `MANAGE_LINK_SECRET` retires them all. There's no rescheduling: assistants are told to book the new time, then cancel the old one.
