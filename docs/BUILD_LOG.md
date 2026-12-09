@@ -222,10 +222,25 @@ Every Amplify step below followed the `aws-amplify` skill's references: `core-va
   - Six `agent_events` rows from the test clients that named no business (`e2e-mcp`, and two one-off checks) were deleted by `agent_client`.
   - Preview now has 0 businesses, services and bookings. The one row left in `agent_events` is Claude's search, which holds no customer data.
 
+**Production** (after the owner's go-ahead)
+- The owner chose to turn `/api/mcp` on now rather than after week 3's rate limits. Production has no real businesses or customers yet, and its address isn't being shared. The rate limits must be in before it is.
+- `aws amplifygen3 var set AGENT_API_ENABLED true -e production`, plus a new random `MANAGE_LINK_SECRET` (not preview's), piped into `var set --secret -e production` and never printed. Production's variables are now these two and `CRON_SECRET`.
+- Before deploying:
+  - The tree was clean, at the commits that passed on preview.
+  - Week 2 added no migrations, so the deploy changed no schema.
+  - The serving deployment, `yrm04j5q1v` (week 1), was noted in case the site had to roll back.
+- `aws amplifygen3 deploy -e production`: succeeded in 41 s (migrations 9.6 s with 0 applied and 9 skipped, build 20 s, deploy 8.5 s). The backend was `READY`, and `/health` and the site answered 200. The new deployment is `fwsovjvb7t`.
+- Checks that create no data:
+  - `/`, `/dashboard` and the one published booking page answer 200.
+  - `/api/mcp` answers 405 to GET, so it's on. Its CORS preflight answers 204 for any origin, and `tools/list` lists the five tools.
+  - A made-up manage link answers 404, and the cron route answers 401 without its secret.
+  - `find_businesses` with no filters found the published business, with a booking page URL on the production domain (from `AMPLIFY_APP_URL`). That call added one `agent_events` row, under the client name `release-check/1.0`, with no business and no customer data.
+- No test owner or booking was made in production, and the end-to-end scripts weren't run there.
+- The owner's Claude connector still points at preview. To book through Claude on production, the owner changes it to production's `/api/mcp`.
+
 **Left out, and open items**
 - **Customer email notifications** are left out this week. They need Amazon SES and the owner's go-ahead, though PLAN.md lists them under week 2. Customers get the confirmation code and manage link on screen, or from their assistant.
-- **`/api/mcp` is not on production.** It goes there after week 3's rate limits, and only with the owner's yes. Production needs `AGENT_API_ENABLED` and `MANAGE_LINK_SECRET` set first. Until then, any production deploy ships the endpoint switched off (503) and web bookings without a manage link.
-- No per-IP rate limits yet on `/api/mcp`, `/api/manage/cancel` or `/api/bookings` (week 3). The only limit is `book_slot()`'s: 3 live bookings per contact and business in 24 hours.
+- **No per-IP rate limits yet** on `/api/mcp`, `/api/manage/cancel` or `/api/bookings`, though `/api/mcp` is now on in production (the owner's choice, see Production above). The limits are week 3's first job, and must be in before production's address is shared. The only limit now is `book_slot()`'s: 3 live bookings per contact and business in 24 hours.
 - `find_businesses` calls aren't tied to a business in `agent_events`, so the owner can't yet see how often their business showed up in searches.
 - `app/layout.tsx` and the booking page's footer still hard-code the product name. New code uses `lib/product.ts`.
 - Businesses have no map location yet, so `near` searches find nothing until the dashboard asks for one.
