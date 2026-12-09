@@ -1,0 +1,67 @@
+import { PRODUCT_NAME } from "@/lib/product";
+
+// HTTP around the MCP handler: the AGENT_API_ENABLED switch and CORS.
+//
+// AGENT_API_ENABLED (PLAN.md section 8) must be "true" for /api/mcp to serve;
+// anything else, or unset, turns it off. Off by default on purpose: an
+// environment only serves assistants once someone sets it there, e.g.
+//   aws amplifygen3 var set AGENT_API_ENABLED true -e preview
+// Like every variable it takes effect on the next deployment, so turning the
+// endpoint off takes `var set AGENT_API_ENABLED false` and a redeploy.
+//
+// The endpoint is public and uses no cookies or credentials, so any origin may
+// call it from a browser (web-based MCP clients and inspectors).
+
+export function agentApiEnabled(value: string | undefined): boolean {
+  return /^(true|1|yes|on)$/i.test(value?.trim() ?? "");
+}
+
+const CORS_HEADERS: Record<string, string> = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Expose-Headers": "Mcp-Session-Id, Mcp-Protocol-Version",
+};
+
+function withHeaders(response: Response, headers: Record<string, string>): Response {
+  const merged = new Headers(response.headers);
+  for (const [name, value] of Object.entries(headers)) {
+    if (!merged.has(name)) merged.set(name, value);
+  }
+  return new Response(response.body, { status: response.status, statusText: response.statusText, headers: merged });
+}
+
+function turnedOff(): Response {
+  return Response.json(
+    {
+      jsonrpc: "2.0",
+      id: null,
+      error: {
+        code: -32000,
+        message: `${PRODUCT_NAME}'s endpoint for AI assistants is turned off for now. Book on the business's own booking page instead.`,
+      },
+    },
+    { status: 503, headers: { "Retry-After": "3600" } },
+  );
+}
+
+export function serveAgentApi(
+  handler: (request: Request) => Promise<Response>,
+  isEnabled: () => boolean,
+): (request: Request) => Promise<Response> {
+  return async function agentApi(request: Request): Promise<Response> {
+    if (request.method === "OPTIONS") {
+      return new Response(null, {
+        status: 204,
+        headers: {
+          ...CORS_HEADERS,
+          "Access-Control-Allow-Methods": "GET, POST, DELETE, OPTIONS",
+          "Access-Control-Allow-Headers":
+            request.headers.get("access-control-request-headers") ??
+            "Content-Type, Accept, Authorization, Mcp-Protocol-Version, Mcp-Session-Id",
+          "Access-Control-Max-Age": "86400",
+        },
+      });
+    }
+    const response = isEnabled() ? await handler(request) : turnedOff();
+    return withHeaders(response, { ...CORS_HEADERS, "Cache-Control": "no-store" });
+  };
+}

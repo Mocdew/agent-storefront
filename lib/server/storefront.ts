@@ -8,12 +8,13 @@ import {
   type OpeningWindow,
   type Slot,
 } from "@/lib/availability";
+import { CATEGORIES } from "@/lib/categories";
 import { cleanText, SLUG_PATTERN } from "@/lib/text";
 import { database } from "./db";
 
-// What the public booking page, the booking API and (week 2) the MCP tools read
-// and write. Everything here runs as amplify_admin, so each function returns
-// only what may be public: never other customers' bookings.
+// What the public booking page, the booking API and the MCP tools read and
+// write. Everything here runs as amplify_admin, so each function returns only
+// what may be public: never other customers' bookings.
 
 const DAY = 24 * 60 * 60 * 1000;
 
@@ -321,4 +322,207 @@ export async function createBooking(request: BookingRequest): Promise<BookingOut
     return { ...result, alternatives: open ? nearestSlots(open.slots, request.start, 3) : [] };
   }
   return result;
+}
+
+// ---- Directory search (the find_businesses MCP tool) ----
+
+export interface BusinessSearch {
+  /** What the customer wants, in their words: "skin fade", "math tutor". Empty lists everything that fits the filters. */
+  query?: string | null;
+  /** Matched against the business's city, forgiving small typos. */
+  city?: string | null;
+  /** Only businesses with a map location within `radiusKm` of this point. */
+  near?: { lat: number; lng: number } | null;
+  radiusKm?: number;
+  /** Only businesses with opening hours on this local date, and not closed all day. */
+  date?: LocalDate | null;
+  limit?: number;
+}
+
+export interface MatchedService extends PublicService {
+  matchesQuery: boolean;
+}
+
+export interface BusinessMatch {
+  slug: string;
+  name: string;
+  category: string;
+  description: string | null;
+  city: string | null;
+  region: string | null;
+  country: string | null;
+  timezone: string;
+  bookingMode: "auto" | "approve";
+  distanceKm: number | null;
+  /** Services matching the query first, at most five. */
+  services: MatchedService[];
+}
+
+/** A business or service counts as a match when the query's words score this on average (pg_trgm word similarity). */
+const MATCH_SCORE = 0.5;
+
+// Words that say nothing about the service. Assistants are told to leave
+// places and times out of `query`, but some don't.
+const STOP_WORDS = new Set(
+  (
+    "a an the and or in at on near nearby around close me my i for of to with by from book booking appointment " +
+    "appointments find need want looking some any please available open today tomorrow tonight this next week " +
+    "weekend morning afternoon evening monday tuesday wednesday thursday friday saturday sunday"
+  ).split(" "),
+);
+
+/** "Skin fade near me, Saturday" -> ["skin", "fade"]. */
+export function searchWords(query: string | null | undefined): string[] {
+  const words = (query ?? "")
+    .toLowerCase()
+    .normalize("NFKD")
+    .replace(/[̀-ͯ]/g, "")
+    .split(/[^a-z0-9]+/)
+    .filter((word) => word.length >= 2 && !STOP_WORDS.has(word));
+  return [...new Set(words)].slice(0, 8);
+}
+
+interface MatchRow {
+  slug: string;
+  name: string;
+  category: string;
+  description: string | null;
+  city: string | null;
+  region: string | null;
+  country: string | null;
+  timezone: string;
+  booking_mode: "auto" | "approve";
+  distance_km: number | null;
+  services: {
+    id: string;
+    name: string;
+    description: string | null;
+    duration_min: number;
+    price_cents: number | null;
+    currency: string;
+    score: number;
+  }[];
+}
+
+/**
+ * Published businesses matching a search, best first, at most 10. Each word of
+ * the query is scored against the business's name, category, city and
+ * description and its services' names, tags and descriptions (pg_trgm, so
+ * "fades" still finds "Skin Fade"); a business matches when its words score
+ * MATCH_SCORE on average.
+ */
+export async function findBusinesses(search: BusinessSearch): Promise<BusinessMatch[]> {
+  const words = searchWords(search.query);
+  const city = search.city?.split(",")[0]?.trim().toLowerCase() || null;
+  const limit = Math.min(Math.max(search.limit ?? 10, 1), 10);
+
+  const db = await database();
+  const { rows } = await db.query<MatchRow>(
+    `with words as (
+       select w from unnest($1::text[]) as w
+     ),
+     cats as (
+       select c.value, c.label from unnest($2::text[], $3::text[]) as c(value, label)
+     ),
+     candidates as (
+       select b.id, b.slug, b.name, b.category, b.description, b.city, b.region, b.country, b.timezone,
+              b.booking_mode,
+              case when $5::float8 is null or b.lat is null or b.lng is null then null
+                   else 2 * 6371 * asin(sqrt(
+                          power(sin(radians(b.lat - $5::float8) / 2), 2) +
+                          cos(radians($5::float8)) * cos(radians(b.lat)) *
+                          power(sin(radians(b.lng - $6::float8) / 2), 2)))
+              end as distance_km,
+              lower(concat_ws(' ', b.name, c.label, replace(b.category, '-', ' '), b.city, b.region)) as profile_text,
+              lower(coalesce(b.description, '')) as description_text
+         from public.businesses b
+         left join cats c on c.value = b.category
+        where b.published
+          and ($4::text is null
+               or lower(btrim(b.city)) = $4::text
+               or extensions.similarity(lower(coalesce(b.city, '')), $4::text) >= 0.5)
+          and ($8::date is null or (
+               exists (select 1 from public.weekly_hours h
+                        where h.business_id = b.id and h.weekday = extract(dow from $8::date))
+               and not exists (select 1 from public.time_off t
+                                where t.business_id = b.id
+                                  and t.starts_at <= ($8::date::timestamp at time zone b.timezone)
+                                  and t.ends_at >= (($8::date + 1)::timestamp at time zone b.timezone))))
+     ),
+     services as (
+       select s.business_id, s.id, s.name, s.description, s.duration_min, s.price_cents, s.currency, s.sort_order,
+              lower(s.name) as name_text,
+              lower(array_to_string(s.tags, ' ')) as tags_text,
+              lower(coalesce(s.description, '')) as description_text
+         from public.services s
+        where s.active and s.business_id in (select id from candidates)
+     ),
+     service_scores as (
+       select s.*,
+              coalesce((select avg(greatest(extensions.word_similarity(w.w, s.name_text),
+                                            extensions.word_similarity(w.w, s.tags_text),
+                                            0.8 * extensions.word_similarity(w.w, s.description_text)))
+                          from words w), 0) as score
+         from services s
+     ),
+     business_scores as (
+       select c.*,
+              coalesce((select avg(greatest(
+                          extensions.word_similarity(w.w, c.profile_text),
+                          0.6 * extensions.word_similarity(w.w, c.description_text),
+                          coalesce((select max(greatest(extensions.word_similarity(w.w, s.name_text),
+                                                        extensions.word_similarity(w.w, s.tags_text),
+                                                        0.8 * extensions.word_similarity(w.w, s.description_text)))
+                                      from services s where s.business_id = c.id), 0)))
+                          from words w), 0) as score
+         from candidates c
+     )
+     select bs.slug, bs.name, bs.category, bs.description, bs.city, bs.region, bs.country, bs.timezone,
+            bs.booking_mode, bs.distance_km,
+            coalesce((select json_agg(json_build_object(
+                        'id', ss.id, 'name', ss.name, 'description', ss.description,
+                        'duration_min', ss.duration_min, 'price_cents', ss.price_cents,
+                        'currency', ss.currency, 'score', ss.score)
+                        order by ss.score desc, ss.sort_order, ss.name)
+                      from service_scores ss where ss.business_id = bs.id), '[]') as services
+       from business_scores bs
+      where (cardinality($1::text[]) = 0 or bs.score >= $10::float8)
+        and ($5::float8 is null or bs.distance_km <= $7::float8)
+      order by bs.score desc, bs.distance_km nulls last, bs.name
+      limit $9`,
+    [
+      words,
+      CATEGORIES.map((category) => category.value),
+      CATEGORIES.map((category) => category.label),
+      city,
+      search.near?.lat ?? null,
+      search.near?.lng ?? null,
+      search.radiusKm ?? 25,
+      search.date ?? null,
+      limit,
+      MATCH_SCORE,
+    ],
+  );
+
+  return rows.map((row) => ({
+    slug: row.slug,
+    name: cleanText(row.name, 100) ?? row.slug,
+    category: row.category,
+    description: cleanText(row.description, 300),
+    city: cleanText(row.city, 100),
+    region: cleanText(row.region, 100),
+    country: cleanText(row.country, 60),
+    timezone: row.timezone,
+    bookingMode: row.booking_mode,
+    distanceKm: row.distance_km == null ? null : Math.round(row.distance_km * 10) / 10,
+    services: row.services.slice(0, 5).map((service) => ({
+      id: service.id,
+      name: cleanText(service.name, 100) ?? "Service",
+      description: cleanText(service.description, 300),
+      durationMin: service.duration_min,
+      priceCents: service.price_cents,
+      currency: service.currency,
+      matchesQuery: words.length > 0 && service.score >= MATCH_SCORE,
+    })),
+  }));
 }
