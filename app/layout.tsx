@@ -13,7 +13,7 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Agent Storefront",
+  title: { default: "Agent Storefront", template: "%s · Agent Storefront" },
   description:
     "Make your independent business bookable by AI assistants in five minutes.",
 };
