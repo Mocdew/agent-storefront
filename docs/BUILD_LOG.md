@@ -104,6 +104,19 @@ Everything below was done with the `aws-amplify` skill loaded, following its ref
   - **Booking page:** after an owner's save and `revalidatePath`, the first visit still got the old page (`age: 2`), and the next one, 2 s later, got the new page. That fits Next 16's docs, which say a route handler's `revalidatePath` revalidates the path on its next visit.
   - Its test owner was deleted the same way.
 
+**Production** (after the owner's go-ahead)
+- The week-1 commits were pushed to `origin` first. The push started nothing: the only workflow runs on a schedule, and the Amplify app isn't connected to the repository.
+- Before deploying: production had no app tables, and all 9 migrations only add objects, so no `db dump` was needed. The serving deployment, `ouiwxob09k`, was noted in case the site had to roll back.
+- `aws amplifygen3 deploy -e production`: succeeded in 44 s (migrations 9.7 s with 9 applied, build 23 s, deploy 8.3 s). The backend was `READY`, and `/health` and the site answered 200. `aws amplifygen3 migration list --env production` shows 9 applied and 0 pending, and `aws amplifygen3 db lint --env production` found nothing.
+- Production needs no `SITE_URL`: its deployments get `AMPLIFY_APP_URL`, which `lib/server/site.ts` reads first.
+- Checks that need no test account:
+  - `/`, `/login` and `/dashboard` answer 200, and an unknown booking page answers 404.
+  - The slots API answers 404 with `no-store` for an unknown business. The booking API answers 400 to an empty body, and the revalidate and cron routes answer 401 without a token.
+  - The login page's JavaScript carries the production backend URL.
+  - The backend's CORS preflight allows the production site's origin, with credentials, for sign-in and the Data API, and allows no other origin. The skill notes that each deploy tells the backend its environment's own domains.
+  - The login page loads in the built-in browser with no console errors.
+- No test owner was created in production.
+
 **Open items**
 - The auth `appName` is still unset, so the sign-in service shows users "App" as the app's name. It waits on the final product name.
 - The booking API has no per-IP rate limit yet; there is only the per-contact limit in `book_slot()`.
@@ -111,4 +124,4 @@ Everything below was done with the `aws-amplify` skill loaded, following its ref
 - The first visit to the booking page after an owner's save shows the old version once. Requesting the page right after revalidating might absorb that visit; not tried yet.
 - The dashboard manages one business per owner (the first one created).
 - The days-off editor blocks whole days only, though the table takes any time range.
-- Production still runs day one's placeholder. Week 1 goes to production only with the owner's go-ahead.
+- The daily keep-alive still pings preview. Pointing `KEEPALIVE_URL` at production would also alert if the judged app goes down.

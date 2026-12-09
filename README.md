@@ -4,7 +4,7 @@ Make an independent appointment business bookable by AI assistants in five minut
 
 > Work in progress for the AWS **Amplify Your Ideas** hackathon (#AWSAmplifyCompetition), category *commercial potential*.
 
-**Live:** https://agent-storefront.amplify.app (a placeholder until the first features ship)
+**Live:** https://agent-storefront.amplify.app
 
 ## What works so far
 
