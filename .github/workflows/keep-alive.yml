@@ -1,0 +1,31 @@
+name: Keep backend awake
+
+# On the free plan, Amplify pauses the whole backend once none of its
+# environments has been used for 7 days. This calls /api/cron/daily once a day,
+# and that route runs one database query.
+# Repository secrets: KEEPALIVE_URL (the base URL to ping) and CRON_SECRET (the
+# same value as the app's Amplify secret of that name).
+# GitHub turns off scheduled workflows in a public repo after 60 days without
+# commits; re-enable it from the Actions tab if that happens.
+
+on:
+  schedule:
+    - cron: "17 6 * * *" # every day at 06:17 UTC
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Call /api/cron/daily
+        env:
+          KEEPALIVE_URL: ${{ secrets.KEEPALIVE_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          curl --fail-with-body --silent --show-error --max-time 90 \
+            --retry 2 --retry-delay 20 --retry-all-errors \
+            -H "Authorization: Bearer ${CRON_SECRET}" \
+            "${KEEPALIVE_URL%/}/api/cron/daily"
