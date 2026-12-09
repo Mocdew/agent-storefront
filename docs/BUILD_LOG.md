@@ -116,6 +116,8 @@ Everything below was done with the `aws-amplify` skill loaded, following its ref
   - The backend's CORS preflight allows the production site's origin, with credentials, for sign-in and the Data API, and allows no other origin. The skill notes that each deploy tells the backend its environment's own domains.
   - The login page loads in the built-in browser with no console errors.
 - No test owner was created in production.
+- After the owner's go-ahead, `KEEPALIVE_URL` was set to the production URL (`gh secret set`). The daily keep-alive now pings the live app, so its run fails if production is down. Pinging any one environment keeps the whole backend awake, preview's included.
+  - A manual run (`gh workflow run keep-alive.yml`), started 3 s after the change, returned `{"ok":true,"ms":447}`. That also shows production's `CRON_SECRET` matches the repository's.
 
 **Open items**
 - The auth `appName` is still unset, so the sign-in service shows users "App" as the app's name. It waits on the final product name.
@@ -124,4 +126,3 @@ Everything below was done with the `aws-amplify` skill loaded, following its ref
 - The first visit to the booking page after an owner's save shows the old version once. Requesting the page right after revalidating might absorb that visit; not tried yet.
 - The dashboard manages one business per owner (the first one created).
 - The days-off editor blocks whole days only, though the table takes any time range.
-- The daily keep-alive still pings preview. Pointing `KEEPALIVE_URL` at production would also alert if the judged app goes down.
