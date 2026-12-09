@@ -42,6 +42,20 @@ A running record of how this app was built with Claude Code and the **AWS Agent 
 - `aws amplifygen3 deploy -e production`: the first production deploy succeeded in 56 s (migrations step 23 s, build 21 s, deploy 9.5 s). Production's own backend came up `READY` with `/health` answering 200, and the site answered 200 at https://agent-storefront.amplify.app.
 - Checked with `aws amplifygen3 deployment get --id <id> -e production --output json`: the deployment carries `BEDROCK_MODEL_ID` and `BEDROCK_REGION`. Its runtime session policy allows `bedrock:InvokeModel` and `InvokeModelWithResponseStream` only on the Nova 2 Lite US inference profile and the underlying model in the three US Regions it routes to, plus read-only model listing. Preview picks the integration up on its next deploy.
 
+**Public repo and keep-alive** (after the owner's go-ahead)
+- `gh repo create Mocdew/agent-storefront --public --source . --remote origin`. The repo was created empty, so its secrets could be set before the first push. Commits use the GitHub no-reply email.
+- `app/api/cron/daily/route.ts` checks `Authorization: Bearer <CRON_SECRET>` with a constant-time compare, then runs `select 1` through `@aws-amplifygen3/db-js` and `pg`. That is the connector the skill's ORM reference gives, and `pg` is in Next 16's default `serverExternalPackages`.
+  - Responses carry `Cache-Control: no-store`.
+  - Database errors go to the runtime log only, because the response ends up in a public workflow log.
+- One random secret (`openssl rand -hex 32`) was piped, never printed, into `aws amplifygen3 var set CRON_SECRET --secret -e preview -e production` and `gh secret set CRON_SECRET`. The URL to ping is a repository secret too (`KEEPALIVE_URL`), so the preview URL isn't published.
+- Tests:
+  - **Local stack:** 401 with no token or a wrong one, and 200 `{"ok":true}` in 145 ms with the right one.
+  - **Preview,** after a 33 s `aws amplifygen3 deploy`: 401 with no token, which also shows `CRON_SECRET` reached the deployment.
+  - **The workflow's first manual run** (`gh workflow run keep-alive.yml`) succeeded with `{"ok":true,"ms":755}` from preview, both secrets masked in the log.
+- `.github/workflows/keep-alive.yml` runs daily at 06:17 UTC and on demand. Pinging preview is enough to stop the pause, because the service pauses the backend only when none of its branches has been used for 7 days.
+- No CLI command reports the compute a build uses. Builds so far took 16 to 21 s.
+
 **Next**
 - The owner asks AWS Support to apply the default Bedrock quotas, which are 0 on this new account.
-- A public GitHub repo (MIT) and a daily keep-alive ping, after the owner's go-ahead.
+- After the next production deploy (which carries the route; production's `CRON_SECRET` is already set), point `KEEPALIVE_URL` at production so the daily run also alerts if the judged app is down.
+- Pick the final name. Then week 1 in PLAN.md: migrations, owner sign-in, the availability engine and the booking page.
