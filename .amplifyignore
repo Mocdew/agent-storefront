@@ -1,0 +1,4 @@
+# The deploy upload leaves out paths matched by .gitignore and .amplifyignore.
+# .impeccable/ is a local design-tool cache that git ignores only through
+# .git/info/exclude, so it is listed here too.
+.impeccable/
