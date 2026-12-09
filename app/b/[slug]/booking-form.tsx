@@ -24,7 +24,7 @@ interface BookingFormProps {
 type SlotsState = { status: "ready"; slots: Slot[] } | { status: "error"; message: string };
 
 type Outcome =
-  | { kind: "booked"; booking: Booking }
+  | { kind: "booked"; booking: Booking; manageUrl: string | null }
   | { kind: "failed"; message: string; alternatives: Slot[] };
 
 /** Errors after which the picked time can't be booked: pick another. */
@@ -157,7 +157,11 @@ export function BookingForm({
       const body = await response.json().catch(() => null);
       if (response.ok && body?.ok) {
         requestId.current = null;
-        setOutcome({ kind: "booked", booking: body.booking });
+        setOutcome({
+          kind: "booked",
+          booking: body.booking,
+          manageUrl: typeof body.manageUrl === "string" ? body.manageUrl : null,
+        });
         return;
       }
       const error: string = body?.error ?? "unavailable";
@@ -189,7 +193,7 @@ export function BookingForm({
   }
 
   if (outcome?.kind === "booked") {
-    const { booking } = outcome;
+    const { booking, manageUrl } = outcome;
     const bookedService = services.find((item) => item.id === booking.serviceId);
     return (
       <div className="mt-6 rounded-xl border border-teal-200 bg-teal-50 p-6 text-teal-950 sm:p-8">
@@ -211,6 +215,14 @@ export function BookingForm({
         <p className="mt-6 text-sm text-teal-800">Confirmation code</p>
         <p className="font-mono text-3xl font-semibold tracking-[0.2em] text-teal-900">{booking.confirmationCode}</p>
         <p className="mt-2 text-sm text-teal-800">Quote this code if you contact {businessName} about this booking.</p>
+        {manageUrl && (
+          <p className="mt-4 text-sm text-teal-800">
+            <a href={manageUrl} className="font-medium text-teal-900 underline underline-offset-2">
+              See or cancel this booking
+            </a>
+            . Bookmark the link: it&apos;s how you cancel online.
+          </p>
+        )}
         <button
           type="button"
           onClick={startOver}

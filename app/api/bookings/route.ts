@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { manageUrl } from "@/lib/server/manage-link";
 import { createBooking, type BookingError } from "@/lib/server/storefront";
 import { SLUG_PATTERN } from "@/lib/text";
 
@@ -59,7 +60,12 @@ export async function POST(request: Request) {
       requestId: input.requestId,
     });
     if (outcome.ok) {
-      return Response.json(outcome, { status: outcome.replayed ? 200 : 201, headers: NO_STORE });
+      // The customer's link to see or cancel the booking (null when manage links aren't configured).
+      const link = manageUrl(outcome.booking.id, new URL(request.url).origin);
+      return Response.json(
+        { ...outcome, manageUrl: link },
+        { status: outcome.replayed ? 200 : 201, headers: NO_STORE },
+      );
     }
     return Response.json(outcome, { status: STATUS[outcome.error] ?? 422, headers: NO_STORE });
   } catch (error) {
