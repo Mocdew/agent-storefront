@@ -406,3 +406,11 @@ On the owner's request, a check of week 3 against PLAN.md and the brief, plus an
 **Not done, and why:** a separate MCP endpoint per business (`/api/mcp/b/<slug>`) is a "should have" in PLAN.md that no week asked for. `/try`, its rate limits and spend cap, and AI onboarding wait on Bedrock (Nova 2 Lite quotas still 0 on Dec 10). The per-instance counting of rate limits stays as it is.
 
 **Tests:** `npm test` 146 (category sanitising, the `llms.txt` try-it section, `request_id_reused` with no details, demo marking in `book_appointment`, per-assistant-at-address limits, a spoofed assistant name from 50 other addresses, no new counters on refusal, name and assistant filtering for `/demo`). Locally, all four e2e scripts pass. `e2e-demo` now also checks `robots.txt`, the security headers, the `llms.txt` try-it section, that a sample's request id gets a stranger nothing, and that `/demo` names assistants only from its list. `db lint --schema public,private` is clean. The new migration was also exercised directly in a rolled-back transaction: same-contact replay, different-contact refusal, 4 bookings by one contact at a demo, refused category, and sample ids under `DateStyle = 'SQL, DMY'`.
+
+**On preview** (deployment 5806w7avcf, 30 s, the new migration applied, 12 skipped). The demo seed was re-run and found the verified demo owner. Each e2e script ran once, the rate-limit one first while preview was quiet:
+- `e2e-rate-limits`: 11 of 11.
+- `e2e-demo`: 26 of 26. The security headers are live there, a sample's request id gets a stranger `request_id_reused` with nothing else, the booking showed in `/demo` after 3.0 s as "Quinn D.", and the assistants table read "Other assistant, Sample assistant".
+- `e2e-booking`: 32 of 32.
+- `e2e-mcp`: 48 of 48.
+
+The 4 test owners, their 6 events and the test booking are deleted. Preview again holds just the 3 demo businesses, `jk` and Claude's week-2 search.
