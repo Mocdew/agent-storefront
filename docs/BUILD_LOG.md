@@ -442,3 +442,127 @@ The owner's yes (Dec 10) covered preview's build, 74386ca, with the demo busines
 - `e2e-booking` and `e2e-mcp` weren't run on production: without a bypass token they'd hit the limits, and they publish test businesses on the judges' site. Preview passed both on the same build.
 
 **Cleanup:** the 55 test events and the one test booking are deleted. Production holds `ageny` with its 2 bookings, the 3 demo businesses with their samples, the demo owner, and the week-2 `release-check/1.0` event.
+
+## 2026-12-10: A connector per business, and a time picker in the chat
+
+Two items from PLAN.md that no week had asked for yet: the "should have" per-business MCP endpoint (section 2), and the stretch item, an MCP Apps booking widget. Every Amplify step below (deploys, variables) followed the `aws-amplify` skill's references (`deployment-deploy.md`, `core-var.md`).
+
+### A connector for each business, `/api/mcp/b/<slug>` (PLAN.md section 2)
+
+**What it does.** The same five tools as `/api/mcp`, for one business: "Add Maria's Barbershop to your assistant".
+- `slug` is optional on every tool. When it's left out, empty or the business's own slug, the business's slug is filled in. Any other slug gets `wrong_business` before any lookup, and the answer echoes only text that looks like a slug.
+- `find_businesses` searches only that business: `searchBusinesses` has a new `slug` filter, so an empty search lists the business and a search for something it doesn't offer says so.
+- `cancel_appointment` answers a code from another business exactly as it answers an unknown code, so the endpoint can't be used to probe other businesses' bookings.
+- Every call on the endpoint counts in that business's assistant stats, including searches and misses.
+- The server is named `agent-storefront-<slug>`, and its instructions say it books one business and that `slug` can be left out.
+
+**One code path for both endpoints.** A `Scope` (`lib/mcp/scope.ts`) is either the directory or one business, and `createAgentMcpHandler(deps, scope)` builds either.
+- Each tool advertises its schema and description for the scope it runs in, and its `run` applies the scope before anything else. The directory's behaviour is unchanged, and its tests didn't move.
+- `app/api/mcp/b/[slug]/route.ts` goes through the same `serveAgentApi` as `/api/mcp`. That gives it the `AGENT_API_ENABLED` switch (503 when off), the per-address request limit and CORS. The per-tool limits, the `agent_events` logging and the demo labels come from the shared tools and server.
+
+**What it costs on the free plan.** Nothing wakes the database just to answer the protocol: the name, title and instructions are built from the slug alone.
+- A malformed slug gets a 404 with a JSON-RPC error.
+- A well-formed slug that matches no business gets a working endpoint whose tools say the business isn't taking bookings. Checking the slug first would have cost a query on every request.
+- The handler is built per request: 1,000 builds took 2.7 ms.
+
+**Pointing people at it.**
+- **Dashboard kit:** it now shows the business's own connector, and says assistants with the directory connector find the business too. The QR code still opens the booking page, since a phone camera can't do anything with an MCP address.
+- **Booking page:** it offers the business's own connector.
+- **JSON-LD:** the page's `ReserveAction` has a second `EntryPoint` for the connector (`actionPlatform` `https://modelcontextprotocol.io`, POST, JSON).
+- **`/llms.txt`:** each business's entry links its own endpoint, and a bullet explains what these endpoints are.
+- **`/demo`:** it shows both connectors.
+
+**Left out:** an `endpoint` column in `agent_events` (the business attribution is enough), a separate `llms.txt` per business, and an HTML page for a browser that opens the endpoint.
+
+### MCP Apps: what the spec, the SDKs and Claude support (researched Dec 10)
+
+- **The spec:** SEP-1865 defines the extension `io.modelcontextprotocol/ui`, marked stable since 2026-01-26.
+  - A tool points at a `ui://` resource with `_meta.ui.resourceUri`. The flat `ui/resourceUri` key is deprecated, but hosts may still read it.
+  - The resource is HTML with MIME type `text/html;profile=mcp-app`, and the host renders it in a sandboxed iframe.
+  - The page and the host talk JSON-RPC over `postMessage`:
+    - Handshake: `ui/initialize`, then `ui/notifications/initialized`.
+    - Host to page: `ui/notifications/tool-input` and `ui/notifications/tool-result`.
+    - Page to host: `tools/call`, `ui/message`, `ui/update-model-context`, `ui/open-link` and `ui/notifications/size-changed`.
+  - Hosts build the page's CSP from its `_meta.ui.csp` and allow no outside origins by default.
+- **The SDKs:**
+  - `mcp-handler` 2.5 has nothing specific to MCP Apps; it passes options through to the server.
+  - `@modelcontextprotocol/server` 2.5 registers resources and resource templates with cache hints per resource, and accepts `capabilities.extensions`.
+  - `@modelcontextprotocol/ext-apps` 2.0.4 has helpers and an `App` class, about 34 KB plus peers, or 542 KB bundled. I didn't use it: the page speaks the protocol itself, and the whole page is 17 KB as the production build serves it, with nothing to bundle or fetch.
+- **Claude:**
+  - It renders MCP Apps from custom connectors on web, desktop and mobile, on every plan. The Free plan allows one custom connector.
+  - Pages load from a per-conversation `*.claudemcpcontent.com` origin.
+  - When a page calls its own server's tools, Claude asks the user nothing. So the page's own confirm step is the confirmation.
+  - Inline height is capped.
+  - Claude's docs don't list what it offers a page. Community reports (claude-ai-mcp#826 for web and desktop, ext-apps#574 for iOS) show `serverTools`, `message`, `updateModelContext` and `openLinks`, among others.
+  - Undocumented: the iframe's sandbox flags (whether a form may submit) and whether Claude rewrites the page.
+  - Known open issues: Claude for iOS may not pass tool results to the page (ext-apps#734), and `updateModelContext` may not reach the model (ext-apps#852).
+  - The MCP Apps client list doesn't mark Claude Code as supporting them.
+- **ChatGPT** implements the same standard. `openai/outputTemplate` is now only an alias. Custom MCP servers are confirmed for Business, Enterprise and Edu on the web.
+
+### The time picker (MCP Apps)
+
+`check_availability` and `book_appointment` now point to `ui://agent-storefront/slot-picker-<hash>.html`.
+
+**The browser code.** `lib/mcp/apps/slot-picker-view.ts` holds it as one self-contained function, which `lib/mcp/apps/slot-picker.ts` turns into the page with `Function.prototype.toString()`. So the page is exactly the shipped code, compiled by Next.js like the rest. No object spread or class fields, which would need compiler helpers outside the function. The production build minifies the function, and the end-to-end check runs that minified text.
+
+**What the customer sees.**
+- **Open times:** a `check_availability` result shows open times grouped by day, in the business's time zone, with the next open time when the range has none.
+- **Confirm step:** picking a time shows the business, service, time with its time zone, length and price, plus a note when the owner confirms by hand. It asks for a name and a phone or email.
+- **Booking:** only the step's Book button books (or Enter in a field). It isn't a form submission, since a sandbox without `allow-forms` drops those silently. The page calls `book_appointment` through the host with a `request_id` per chosen time, so a retry after an error or timeout returns the same booking.
+- **A taken time:** if the time was just taken, the nearest free times replace it, with a note.
+- **After a booking made in the page:** the page posts a short message in the chat ("I just booked …, so that's done. Confirmation code …"). It reaches the assistant for certain and leaves a record. A host without chat messages gets a quiet `ui/update-model-context` instead.
+- **Other results:** a booking the assistant made itself shows as the booked card, and an error shows the tool's own message.
+- **Hosts that can't call tools:** picking a time asks the assistant in the chat, and the assistant confirms the details with the user before it books, as before.
+- **Fit:** the page follows the host's theme and its standard CSS variables, with Agent Storefront's stone palette in light and dark as the fallback. It scrolls inside the host's height cap instead of being cut off, and says where to look if a host never sends the result.
+
+**Safety.**
+- Owner-written text only ever reaches the page as `textContent`.
+- The page loads nothing: no network calls, no third-party scripts, fonts or images, and no secrets.
+- Its CSP meta tag is `default-src 'none'`, with `script-src` and `style-src` set to the SHA-256 hashes of its own script and stylesheet, and `connect-src`, `img-src`, `form-action` and `base-uri` set to `'none'`.
+- The resource's `_meta.ui.csp` lists no domains, so hosts allow no outside origins either.
+- The reference host writes the page into its iframe unchanged, which suits a hash-based CSP. Whether Claude rewrites the page isn't documented: if Claude ever showed a blank picker with CSP errors, the meta tag would be the first thing to look at.
+
+**The server.**
+- It declares `capabilities.extensions["io.modelcontextprotocol/ui"]` and `resources: { listChanged: false }`, so no client subscribes and holds a function open.
+- `resources/list` and the page get a public one-hour cache hint.
+- The page's address carries 12 hex characters of its own SHA-256, through a resource template. A changed page gets a new address, and any older address a host still holds serves the current page.
+- Tool results are untouched: a unit test compares the endpoint's `check_availability` result with the tool's own output. `MCP_SERVER_VERSION` is now 0.4.0.
+
+### Tests
+
+- `npm test`: 186, 40 of them new. 15 are for the business scope. 22 run the picker's page and its script in a simulated host (happy-dom) against the real tools' output: handshake, open times by day, confirming before booking, Enter, safe retries, a taken time, the chat-message and model-context paths, a host that can't call tools, escaping, theme and variables, the height cap, a result that never comes, teardown, and messages from the wrong window. Two check the endpoint in both protocols: the picker's metadata, an older page address, and tool results identical to the tools' own. One is for `llms.txt`.
+- **A real browser.** The built-in browser loaded the page as the dev server serves it, in a `sandbox="allow-scripts"` iframe (no `allow-same-origin`, no `allow-forms`) driven by a throwaway host in the tab.
+  - The script ran under the page's hash-based CSP.
+  - A booking at the local demo barbershop went through with Enter, and the chat message arrived.
+  - Dark theme, a host without tool calls, and a 360 px column all worked, the last scrolling inside its 560 px cap.
+  - The test booking and its 11 events were deleted afterwards.
+- **Locally**, all six end-to-end scripts passed:
+  - `e2e-rate-limits` 10/10
+  - `e2e-booking` 33/33
+  - `e2e-mcp` 48/48
+  - `e2e-demo` 26/26
+  - `e2e-mcp-business` 29/29
+  - `e2e-mcp-app` 21/21
+- **`scripts/e2e-mcp-app.mjs`** (`npm run test:e2e:app`) is new. It reads the page as the deployed server serves it and checks that it loads nothing and that its CSP hashes match its script and stylesheet. Then it books through the page in a simulated host that forwards the page's `tools/call` to the business's own endpoint, as Claude does. It finds the booking in the database (source `agent`, the host's name) and checks that a retry with the page's `request_id` returns the same booking.
+
+### On preview
+
+- **Two deploys** to `preview`, neither with a new migration (13 already applied):
+  - `egwqlenp2q` carried both features.
+  - Nobody had kept the preview's `RATE_LIMIT_BYPASS_TOKEN`, and a secret can't be read back. So I set a new one with `aws amplifygen3 var set RATE_LIMIT_BYPASS_TOKEN --secret -e preview` and deployed again, since variables take effect on the next deployment: `ba3cakg9xh`. The value is kept in `.secrets/`, which git ignores.
+- **All six end-to-end scripts passed on preview.** The rate limits ran first, without the bypass token:
+  - `e2e-rate-limits` 11/11. That's one more check than locally: forged `X-Forwarded-For` and `CloudFront-Viewer-Address` headers don't get round the limit. It runs only on a deployment, which sits behind the CDN.
+  - `e2e-booking` 32/32. That's one fewer than locally, since the race of 10 database connections needs the local stack's direct connection.
+  - `e2e-mcp` 48/48
+  - `e2e-demo` 26/26
+  - `e2e-mcp-business` 29/29
+  - `e2e-mcp-app` 21/21. It ran the page as the production build minifies it (17,456 bytes), under its hash-based CSP, and booked through it.
+- **Cleaned up afterwards:**
+  - the six `@example.com` test owners (`aws amplifygen3 backend user delete`)
+  - the seven assistant events the run left without a business or on a demo business
+  - the demo booking that `e2e-demo` made and cancelled
+
+### Still to do
+
+- **Production:** not deployed. The release needs no migration and no new variable, and waits for the owner's yes.
+- **The picker in Claude itself:** only a real Claude conversation can show whether Claude renders it as the reference host does. That needs a connector on the owner's Claude account to a deployed site. The steps are in the README.

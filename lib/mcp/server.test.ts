@@ -1,9 +1,11 @@
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { MCP_SERVER_NAME, MCP_SERVER_VERSION, PRODUCT_NAME } from "@/lib/product";
+import { MCP_APP_MIME_TYPE, MCP_APPS_EXTENSION, SLOT_PICKER_HTML, SLOT_PICKER_UI, SLOT_PICKER_URI } from "./apps/slot-picker";
 import { agentApiEnabled, serveAgentApi } from "./http";
 import { createAgentMcpHandler, type McpEndpointDeps } from "./server";
 import { BUSINESS, FADE_ID, fakeDeps } from "./test-fixtures";
+import { checkAvailability } from "./tools";
 
 // The MCP endpoint end to end, minus the database: the SDK client talks to the
 // real handler through a fetch that calls it directly. "legacy" is the
@@ -72,6 +74,43 @@ describe.each<Mode>(["legacy", "auto"])("the MCP endpoint (%s protocol)", (mode)
       expect.arrayContaining(["slug", "service_id", "start", "customer_name", "customer_contact", "request_id"]),
     );
     expect(book.annotations).toMatchObject({ readOnlyHint: false, idempotentHint: true, destructiveHint: false });
+  });
+
+  it("offers MCP Apps hosts the time picker, and changes no tool result for anyone", async () => {
+    const { client } = await connect(mode);
+    expect(client.getServerCapabilities()?.resources).toEqual({ listChanged: false });
+    expect(client.getServerCapabilities()?.extensions).toEqual({ [MCP_APPS_EXTENSION]: {} });
+
+    const { tools } = await client.listTools();
+    const shown = tools.filter((tool) => tool._meta?.ui);
+    expect(shown.map((tool) => tool.name)).toEqual(["check_availability", "book_appointment"]);
+    for (const tool of shown) {
+      expect(tool._meta).toEqual({ ui: { resourceUri: SLOT_PICKER_URI }, "ui/resourceUri": SLOT_PICKER_URI });
+    }
+
+    const listed = await client.listResources();
+    expect(listed.resources).toEqual([
+      expect.objectContaining({ uri: SLOT_PICKER_URI, mimeType: MCP_APP_MIME_TYPE, _meta: { ui: SLOT_PICKER_UI } }),
+    ]);
+    const read = await client.readResource({ uri: SLOT_PICKER_URI });
+    expect(read.contents).toEqual([{ uri: SLOT_PICKER_URI, mimeType: MCP_APP_MIME_TYPE, text: SLOT_PICKER_HTML, _meta: { ui: SLOT_PICKER_UI } }]);
+    // An address from before a change still serves the page.
+    const older = "ui://agent-storefront/slot-picker-000000000000.html";
+    expect((await client.readResource({ uri: older })).contents).toEqual([expect.objectContaining({ uri: older, text: SLOT_PICKER_HTML })]);
+    if (mode === "auto") {
+      // The same page for everyone: shared caches may keep the list and the page for an hour.
+      expect(listed).toMatchObject({ ttlMs: 3_600_000, cacheScope: "public" });
+      expect(read).toMatchObject({ ttlMs: 3_600_000, cacheScope: "public" });
+    }
+
+    // A tool with the picker answers exactly as the tool does by itself.
+    const args = { slug: BUSINESS.slug, service_id: FADE_ID, date: "2026-12-15", end_date: "2026-12-17" };
+    const result = await client.callTool({ name: "check_availability", arguments: args });
+    const direct = (await checkAvailability.run(args, fakeDeps(), { agentClient: null })).result;
+    expect(result.content).toEqual(direct.content);
+    expect(result.structuredContent).toEqual(direct.structuredContent);
+    expect(result.isError).toBeFalsy();
+    expect((result._meta as Record<string, unknown> | undefined)?.ui).toBeUndefined();
   });
 
   it("answers a tool call with output the client validates, and logs it", async () => {

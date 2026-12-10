@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 import { mergeAssistantStats, type AssistantStatsRow } from "@/lib/assistants";
 import { categoryLabel } from "@/lib/categories";
 import { FEATURED_DEMO_SLUG } from "@/lib/demo";
+import { businessMcpPath, DIRECTORY_MCP_PATH } from "@/lib/mcp/scope";
 import { PRODUCT_NAME } from "@/lib/product";
 import { AssistantStatsView } from "../dashboard/assistant-stats";
 import { BookingDays, LiveStatus, type BookingItem } from "../dashboard/bookings-view";
@@ -145,13 +146,23 @@ export function DemoOwnerView() {
               <div>
                 <p className="font-medium">Through your AI assistant</p>
                 <p className="mt-1 text-stone-700">
-                  Add this connector (in Claude: Customize, Connectors, Add custom connector, no sign-in), then ask: “Book me
-                  an appointment at {business.name.replace(/ \(Demo\)$/, "")} in {business.city ?? "Austin"}.”
+                  Add {business.name}’s own connector (in Claude: Customize, Connectors, Add custom connector, no
+                  sign-in), then ask: “Book me an appointment at {business.name.replace(/ \(Demo\)$/, "")}.”
                 </p>
                 {origin && (
-                  <p className="mt-2 rounded-md bg-white px-2 py-1.5 font-mono text-xs break-all text-stone-800">
-                    {origin}/api/mcp
-                  </p>
+                  <>
+                    <p className="mt-2 rounded-md bg-white px-2 py-1.5 font-mono text-xs break-all text-stone-800">
+                      {origin}
+                      {businessMcpPath(business.slug)}
+                    </p>
+                    <p className="mt-2 text-xs text-stone-600">
+                      One connector for every business, demos included:{" "}
+                      <span className="font-mono break-all">
+                        {origin}
+                        {DIRECTORY_MCP_PATH}
+                      </span>
+                    </p>
+                  </>
                 )}
               </div>
             </div>

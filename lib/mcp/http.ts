@@ -45,6 +45,26 @@ function turnedOff(): Response {
   );
 }
 
+/**
+ * A business endpoint whose address can't be a business's (/api/mcp/b/<slug>
+ * with a malformed slug). A well-formed slug is served even when no published
+ * business has it: the tools then say so, and no request wakes the database
+ * just to check.
+ */
+export async function noSuchEndpoint(): Promise<Response> {
+  return Response.json(
+    {
+      jsonrpc: "2.0",
+      id: null,
+      error: {
+        code: -32000,
+        message: `No business has this connector address. Check the link with the business, or add ${PRODUCT_NAME}'s directory connector, /api/mcp.`,
+      },
+    },
+    { status: 404 },
+  );
+}
+
 /** HTTP 429 before the MCP handler runs: no JSON-RPC id, since the body isn't read. */
 function tooManyRequests(retryAfterSec: number): Response {
   return Response.json(

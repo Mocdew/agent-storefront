@@ -1,5 +1,6 @@
 import { categoryLabel } from "./categories";
 import { FEATURED_DEMO_SLUG } from "./demo";
+import { businessMcpPath, DIRECTORY_MCP_PATH } from "./mcp/scope";
 import { PRODUCT_NAME } from "./product";
 
 // The site-wide /llms.txt (llmstxt.org): what this site is and how an AI
@@ -28,7 +29,7 @@ function plain(text: string): string {
 }
 
 export function buildLlmsTxt({ site, businesses }: { site: string; businesses: DirectoryEntry[] }): string {
-  const mcp = `${site}/api/mcp`;
+  const mcp = `${site}${DIRECTORY_MCP_PATH}`;
   const lines = [
     `# ${PRODUCT_NAME}`,
     "",
@@ -41,6 +42,7 @@ export function buildLlmsTxt({ site, businesses }: { site: string; businesses: D
     `- [MCP endpoint](${mcp}): Streamable HTTP, stateless, no sign-in. Add it to an assistant as a custom connector (in Claude: Customize, Connectors, Add custom connector).`,
     "- Tools: `find_businesses` (by service, city, date or distance), `get_business` (services, prices, hours), `check_availability` (open start times on a date), `book_appointment` (send a `request_id`: a retry never books twice) and `cancel_appointment` (the confirmation code plus the contact the booking was made with).",
     "- A booking: `find_businesses`, then `check_availability`, then confirm the business, service, time, price and the customer's name and contact with the user, then `book_appointment`. Give the user the confirmation code and the manage link it returns.",
+    "- Each business also has its own MCP endpoint, `/api/mcp/b/<slug>`, listed with it below: the same tools, for that business only, and `slug` can be left out. Owners share it as \"Add us to your AI assistant\".",
     "- Requests are rate-limited per address and per assistant. A refused call says how long to wait.",
     "",
     ...tryIt(site, businesses),
@@ -59,7 +61,10 @@ export function buildLlmsTxt({ site, businesses }: { site: string; businesses: D
       const place = [business.city, business.region].filter(Boolean).map((part) => plain(part!)).join(", ");
       const what = [plain(categoryLabel(business.category)), place && `in ${place}`].filter(Boolean).join(" ");
       const demo = business.demo ? " Demo business: bookings here aren't real appointments." : "";
-      lines.push(`- [${plain(business.name)}](${site}/b/${business.slug}): ${what}.${demo}`);
+      lines.push(
+        `- [${plain(business.name)}](${site}/b/${business.slug}): ${what}.${demo} ` +
+          `[Its own MCP endpoint](${site}${businessMcpPath(business.slug)}).`,
+      );
     }
   }
   lines.push(
@@ -89,7 +94,7 @@ function tryIt(site: string, businesses: DirectoryEntry[]): string[] {
   return [
     "## Try it without signing up",
     "",
-    `- The businesses marked "Demo business" below are made up, for trying the whole loop. Book one [on its page](${site}/b/${featured.slug}), or through the MCP endpoint (ask an assistant: "Book me an appointment at ${name}${place}."). Use any name and an @example.com email.`,
+    `- The businesses marked "Demo business" below are made up, for trying the whole loop. Book one [on its page](${site}/b/${featured.slug}), or through the MCP endpoint (ask an assistant: "Book me an appointment at ${name}${place}."), or add [its own MCP endpoint](${site}${businessMcpPath(featured.slug)}) to an assistant. Use any name and an @example.com email.`,
     `- Then open [the owner's view](${site}/demo), read-only and public: the booking arrives within seconds, with a badge when an assistant made it, and the assistant's stats.`,
     "- Visitors' demo bookings are removed within a day.",
     "",

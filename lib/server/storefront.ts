@@ -342,6 +342,8 @@ export interface BusinessSearch {
   radiusKm?: number;
   /** Only businesses with opening hours on this local date, and not closed all day. */
   date?: LocalDate | null;
+  /** Only this business: a business's own MCP endpoint searches just itself. */
+  slug?: string | null;
   limit?: number;
 }
 
@@ -448,6 +450,7 @@ export async function findBusinesses(search: BusinessSearch): Promise<BusinessMa
          from public.businesses b
          left join cats c on c.value = b.category
         where b.published
+          and ($11::text is null or b.slug = $11::text)
           and ($4::text is null
                or lower(btrim(b.city)) = $4::text
                or extensions.similarity(lower(coalesce(b.city, '')), $4::text) >= 0.5)
@@ -511,6 +514,7 @@ export async function findBusinesses(search: BusinessSearch): Promise<BusinessMa
       search.date ?? null,
       limit,
       MATCH_SCORE,
+      search.slug ?? null,
     ],
   );
 

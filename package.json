@@ -10,6 +10,8 @@
     "test": "vitest run",
     "test:e2e": "node scripts/e2e-booking.mjs",
     "test:e2e:mcp": "node scripts/e2e-mcp.mjs",
+    "test:e2e:business": "node scripts/e2e-mcp-business.mjs",
+    "test:e2e:app": "node scripts/e2e-mcp-app.mjs",
     "test:e2e:limits": "node scripts/e2e-rate-limits.mjs",
     "test:e2e:demo": "node scripts/e2e-demo.mjs"
   },
@@ -39,6 +41,7 @@
     "@types/react-dom": "^19",
     "eslint": "^10",
     "eslint-config-next": "16.5.1",
+    "happy-dom": "^21.0.4",
     "tailwindcss": "4.3.3",
     "typescript": "^5",
     "vitest": "^5.1.2"

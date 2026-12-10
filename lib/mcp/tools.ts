@@ -4,8 +4,10 @@ import type { CallToolResult, ToolAnnotations } from "@modelcontextprotocol/serv
 import { addDays, localToday, type LocalDate, type Slot } from "@/lib/availability";
 import { categoryLabel } from "@/lib/categories";
 import { sameContact } from "@/lib/contact";
+import { PRODUCT_NAME } from "@/lib/product";
 import { waitText } from "@/lib/rate-limit";
 import { formatClock, formatDuration, formatPrice, SLUG_PATTERN, WEEKDAYS } from "@/lib/text";
+import { DIRECTORY, type Scope } from "./scope";
 import type { CancelResult, CustomerBooking } from "@/lib/server/customer-bookings";
 import type {
   BookingOutcome,
@@ -32,6 +34,10 @@ import type {
 //     no-op.
 // Owner-written text (names, descriptions, services) is cleaned and capped by
 // the storefront queries, and labelled as written by the business.
+//
+// The same tools serve both endpoints (lib/mcp/scope.ts). On a business's own
+// endpoint, `slug` is optional and always that business's, find_businesses
+// searches only it, and cancel_appointment cancels only its bookings.
 
 // ---- Dependencies -------------------------------------------------------
 
@@ -52,6 +58,8 @@ export interface ToolDeps {
 export interface CallContext {
   /** The calling assistant, for bookings.agent_client. */
   agentClient: string | null;
+  /** The endpoint's scope: every business (the default) or one. */
+  scope?: Scope;
 }
 
 /** A tool call's result, plus what agent_events records about it. */
@@ -66,11 +74,14 @@ export interface ToolRun {
 export interface McpTool {
   name: string;
   title: string;
+  /** The description on the directory endpoint. */
   description: string;
-  /** Advertised to clients as the tool's input schema; run() validates against it. */
+  /** The input schema on the directory endpoint; run() validates against it. */
   input: z.ZodObject;
   output: z.ZodObject;
   annotations: ToolAnnotations;
+  /** The description and input schema clients see on an endpoint with this scope. */
+  advertise(scope: Scope): { description: string; input: z.ZodObject };
   run(args: unknown, deps: ToolDeps, call: CallContext): Promise<ToolRun>;
 }
 
@@ -165,7 +176,18 @@ function failure(error: string, message: string, nextStep: string, extra: Record
   };
 }
 
-function businessNotFound(slug: string): ToolRun {
+function businessNotFound(slug: string, scope: Scope = DIRECTORY): ToolRun {
+  if (scope.kind === "business") {
+    return {
+      result: failure(
+        "business_not_found",
+        `The business this connector is for (slug "${scope.slug}") isn't taking online bookings right now.`,
+        "Tell the user: it may have paused online booking or changed its address. They can contact the business directly.",
+      ),
+      outcome: "not_found",
+      slug: null,
+    };
+  }
   return {
     result: failure(
       "business_not_found",
@@ -175,6 +197,32 @@ function businessNotFound(slug: string): ToolRun {
     outcome: "not_found",
     slug: null,
   };
+}
+
+/** A business endpoint asked about another business: nothing was looked up. */
+function wrongBusiness(slug: string, given: string | null): ToolRun {
+  return {
+    result: failure(
+      "wrong_business",
+      `This connector is for one business only, the one with slug "${slug}"${given ? `, not "${given}"` : ""}.`,
+      `Leave slug out, or send "${slug}". To find or book other businesses, the user can add the ${PRODUCT_NAME} directory connector instead.`,
+    ),
+    outcome: "wrong_business",
+    slug,
+  };
+}
+
+/**
+ * On a business's own endpoint: fills in a missing slug, accepts the
+ * business's own (in any case), and refuses any other.
+ */
+function scopedArgs(args: unknown, slug: string): { ok: true; args: unknown } | { ok: false; given: string | null } {
+  if (!args || typeof args !== "object" || Array.isArray(args)) return { ok: true, args: args ?? { slug } };
+  const given = (args as { slug?: unknown }).slug;
+  if (given == null || (typeof given === "string" && given.trim() === "") || (typeof given === "string" && given.trim().toLowerCase() === slug)) {
+    return { ok: true, args: { ...args, slug } };
+  }
+  return { ok: false, given: typeof given === "string" && SLUG_PATTERN.test(given.trim()) ? given.trim() : null };
 }
 
 function serviceNotFound(business: PublicBusiness): ToolRun {
@@ -201,6 +249,8 @@ interface ToolSpec<I extends z.ZodObject, O extends z.ZodObject> {
   input: I;
   output: O;
   annotations: ToolAnnotations;
+  /** Added to the description on a business's own endpoint. */
+  scopedNote(slug: string): string;
   /** What to tell the assistant when the arguments don't validate. */
   fixHint: string;
   /** What to tell the assistant when something unexpected fails. */
@@ -208,7 +258,11 @@ interface ToolSpec<I extends z.ZodObject, O extends z.ZodObject> {
   handle(args: z.infer<I>, deps: ToolDeps, call: CallContext): Promise<ToolRun>;
 }
 
+const SLUG_IS_OPTIONAL = (slug: string) =>
+  `On this connector slug is optional: it is always "${slug}", the one business this connector books.`;
+
 function defineTool<I extends z.ZodObject, O extends z.ZodObject>(spec: ToolSpec<I, O>): McpTool {
+  const takesSlug = "slug" in spec.input.shape;
   return {
     name: spec.name,
     title: spec.title,
@@ -216,7 +270,22 @@ function defineTool<I extends z.ZodObject, O extends z.ZodObject>(spec: ToolSpec
     input: spec.input,
     output: spec.output,
     annotations: spec.annotations,
+    advertise(scope) {
+      if (scope.kind === "directory") return { description: spec.description, input: spec.input };
+      return {
+        description: `${spec.description} ${spec.scopedNote(scope.slug)}`,
+        input: takesSlug
+          ? spec.input.extend({ slug: Slug.optional().describe(`Optional: leave it out. This connector books only "${scope.slug}".`) })
+          : spec.input,
+      };
+    },
     async run(args, deps, call) {
+      const scope = call.scope ?? DIRECTORY;
+      if (scope.kind === "business" && takesSlug) {
+        const scoped = scopedArgs(args, scope.slug);
+        if (!scoped.ok) return wrongBusiness(scope.slug, scoped.given);
+        args = scoped.args;
+      }
       const parsed = spec.input.safeParse(args ?? {});
       if (!parsed.success) {
         const problems = parsed.error.issues
@@ -302,9 +371,14 @@ export const findBusinesses = defineTool({
     results: z.array(MatchOut),
   }),
   annotations: { title: "Find businesses", readOnlyHint: true, openWorldHint: false },
+  scopedNote: (slug) =>
+    `On this connector it searches only "${slug}", the one business this connector books: use it to check that the ` +
+    "business offers what the customer wants.",
   fixHint: "Fix the arguments and call find_businesses again.",
   retryHint: "Try find_businesses again in a moment.",
-  async handle(args, deps) {
+  async handle(args, deps, call) {
+    const scope = call.scope ?? DIRECTORY;
+    const only = scope.kind === "business" ? scope.slug : null;
     const matches = await deps.findBusinesses({
       query: args.query,
       city: args.city,
@@ -312,6 +386,7 @@ export const findBusinesses = defineTool({
       radiusKm: args.radius_km,
       date: args.date,
       limit: 10,
+      ...(only ? { slug: only } : {}),
     });
     const results = matches.map((match) => ({
       slug: match.slug,
@@ -336,6 +411,12 @@ export const findBusinesses = defineTool({
       .filter(Boolean)
       .join(" ");
 
+    if (results.length === 0 && only) {
+      const text =
+        `No match${filters ? ` ${filters}` : ""} at "${only}", the one business this connector books. ` +
+        "Use get_business to see its services and opening hours.";
+      return { result: success(text, { count: 0, results: [] }), outcome: "no_results", slug: null };
+    }
     if (results.length === 0) {
       const tips = [
         args.query ? 'a broader query, such as the kind of business ("barber") rather than a service' : null,
@@ -413,11 +494,12 @@ export const getBusiness = defineTool({
       .describe("True for a made-up demo business: bookings there are practice, not real appointments. Tell the user."),
   }),
   annotations: { title: "Get business details", readOnlyHint: true, openWorldHint: false },
+  scopedNote: SLUG_IS_OPTIONAL,
   fixHint: "Call get_business again with a slug from find_businesses.",
   retryHint: "Try get_business again in a moment.",
-  async handle(args, deps) {
+  async handle(args, deps, call) {
     const business = await deps.getBusiness(args.slug);
-    if (!business) return businessNotFound(args.slug);
+    if (!business) return businessNotFound(args.slug, call.scope);
 
     const today = localToday(business.timezone, deps.now());
     const address =
@@ -545,11 +627,12 @@ export const checkAvailability = defineTool({
     confirmation: Confirmation,
   }),
   annotations: { title: "Check open times", readOnlyHint: true, openWorldHint: false },
+  scopedNote: SLUG_IS_OPTIONAL,
   fixHint: "Fix the arguments and call check_availability again.",
   retryHint: "Try check_availability again in a moment.",
-  async handle(args, deps) {
+  async handle(args, deps, call) {
     const business = await deps.getBusiness(args.slug);
-    if (!business) return businessNotFound(args.slug);
+    if (!business) return businessNotFound(args.slug, call.scope);
     const service = business.services.find((item) => item.id === args.service_id);
     if (!service) return serviceNotFound(business);
 
@@ -608,7 +691,7 @@ export const checkAvailability = defineTool({
     const from = args.date < today ? today : args.date;
     const to = endDate > lastDay ? lastDay : endDate;
     const found = await deps.getSlots(slug, service.id, { from, to }, now);
-    if (!found) return businessNotFound(args.slug); // unpublished or deactivated a moment ago
+    if (!found) return businessNotFound(args.slug, call.scope); // unpublished or deactivated a moment ago
     const open = found.slots.filter(inPeriod);
 
     let nextAvailable: Slot | null = null;
@@ -747,12 +830,13 @@ export const bookAppointment = defineTool({
     idempotentHint: true,
     openWorldHint: false,
   },
+  scopedNote: SLUG_IS_OPTIONAL,
   fixHint: "Fix the arguments and call book_appointment again: nothing was booked.",
   retryHint:
     "Nothing may have been saved. Call book_appointment again in a moment with the same request_id: the customer won't be booked twice.",
   async handle(args, deps, call) {
     const business = await deps.getBusiness(args.slug);
-    if (!business) return businessNotFound(args.slug);
+    if (!business) return businessNotFound(args.slug, call.scope);
     const requested = business.services.find((item) => item.id === args.service_id);
     if (!requested) return serviceNotFound(business);
     const slug = business.slug;
@@ -797,7 +881,7 @@ export const bookAppointment = defineTool({
           slug,
         };
       }
-      if (outcome.error === "business_not_found") return businessNotFound(args.slug);
+      if (outcome.error === "business_not_found") return businessNotFound(args.slug, call.scope);
       if (outcome.error === "service_not_found") return serviceNotFound(business);
       return {
         result: failure(outcome.error, outcome.message, BOOKING_ERRORS[outcome.error] ?? "Fix the request and try again."),
@@ -916,11 +1000,22 @@ export const cancelAppointment = defineTool({
     idempotentHint: true,
     openWorldHint: false,
   },
+  scopedNote: (slug) =>
+    `On this connector it cancels only bookings at "${slug}"; a code from another business isn't found here.`,
   fixHint: "Fix the arguments and call cancel_appointment again: nothing was cancelled.",
   retryHint: "Call cancel_appointment again in a moment; cancelling twice is safe.",
-  async handle(args, deps) {
+  async handle(args, deps, call) {
+    const scope = call.scope ?? DIRECTORY;
     const found = await deps.findBookingByCode(args.confirmation_code);
-    if (!found || !sameContact(found.customerContact, args.customer_contact)) return noMatch();
+    // Another business's booking gets the same answer as an unknown code, so
+    // a business's endpoint says nothing about bookings elsewhere.
+    if (
+      !found ||
+      !sameContact(found.customerContact, args.customer_contact) ||
+      (scope.kind === "business" && found.business.slug !== scope.slug)
+    ) {
+      return noMatch();
+    }
 
     const result = await deps.cancelBooking(found.id);
     if (!result.ok) {
@@ -976,6 +1071,7 @@ export function rateLimited(
   retryAfterSec: number,
   args: unknown,
   deps: Pick<ToolDeps, "bookingPageUrl">,
+  scope: Scope = DIRECTORY,
 ): CallToolResult {
   const wait = waitText(retryAfterSec);
   const message =
@@ -984,7 +1080,7 @@ export function rateLimited(
       : tool === "cancel_appointment"
         ? "Too many cancellation attempts from this assistant or address just now. Nothing was cancelled."
         : "Too many requests from this assistant or address just now.";
-  const slug = slugOf(args);
+  const slug = scope.kind === "business" ? scope.slug : slugOf(args);
   const page = tool === "book_appointment" && slug ? deps.bookingPageUrl(slug) : null;
   const nextStep = `Wait ${wait}, then call ${tool} again.${page ? ` Or give the user the business's booking page: ${page}` : ""}`;
   return failure("rate_limited", message, nextStep, { retry_after_seconds: retryAfterSec });

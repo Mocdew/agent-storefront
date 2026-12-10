@@ -4,8 +4,9 @@ import { formatDuration } from "./text";
 
 // schema.org JSON-LD for a business page: the LocalBusiness subtype for its
 // category, opening hours, an offer catalog of its services and a
-// ReserveAction pointing at the booking form. Search engines and browsing
-// agents read this instead of scraping the page.
+// ReserveAction with two ways in: the booking form, and the business's own
+// MCP endpoint for AI assistants. Search engines and browsing agents read
+// this instead of scraping the page.
 
 const DAY_URIS = [
   "https://schema.org/Sunday",
@@ -23,7 +24,10 @@ function clock(value: string): string {
   return hhmm === "24:00" ? "23:59" : hhmm;
 }
 
-export function businessJsonLd(business: PublicBusiness, pageUrl: string) {
+/** schema.org has no platform value for MCP, so the entry point names the protocol's site. */
+export const MCP_PLATFORM = "https://modelcontextprotocol.io";
+
+export function businessJsonLd(business: PublicBusiness, pageUrl: string, mcpUrl: string) {
   const hasAddress = business.address || business.city || business.region || business.postalCode;
   return {
     "@context": "https://schema.org",
@@ -72,11 +76,22 @@ export function businessJsonLd(business: PublicBusiness, pageUrl: string) {
     },
     potentialAction: {
       "@type": "ReserveAction",
-      target: {
-        "@type": "EntryPoint",
-        urlTemplate: `${pageUrl}#book`,
-        actionPlatform: ["https://schema.org/DesktopWebPlatform", "https://schema.org/MobileWebPlatform"],
-      },
+      target: [
+        {
+          "@type": "EntryPoint",
+          urlTemplate: `${pageUrl}#book`,
+          actionPlatform: ["https://schema.org/DesktopWebPlatform", "https://schema.org/MobileWebPlatform"],
+        },
+        {
+          "@type": "EntryPoint",
+          name: "MCP server for AI assistants (Streamable HTTP, no sign-in)",
+          urlTemplate: mcpUrl,
+          actionPlatform: MCP_PLATFORM,
+          httpMethod: "POST",
+          contentType: "application/json",
+          encodingType: "application/json",
+        },
+      ],
       result: { "@type": "Reservation", name: `Appointment at ${business.name}` },
     },
   };

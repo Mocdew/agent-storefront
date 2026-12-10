@@ -24,6 +24,17 @@ describe("llms.txt", () => {
     expect(text).toMatch(/- \[Plain\]\(https:\/\/example\.com\/b\/plain\): [^\n]+\.\n/);
   });
 
+  it("gives each business its own MCP endpoint, and says what it is", () => {
+    const text = buildLlmsTxt({
+      site,
+      businesses: [{ slug: "fade-co", name: "Fade & Co", category: "barbershop", city: "Austin", region: "TX", demo: false }],
+    });
+    expect(text).toMatch(
+      /- \[Fade & Co\]\(https:\/\/example\.com\/b\/fade-co\): [^\n]+ \[Its own MCP endpoint\]\(https:\/\/example\.com\/api\/mcp\/b\/fade-co\)\.\n/,
+    );
+    expect(text).toContain("`/api/mcp/b/<slug>`");
+  });
+
   it("keeps owner-written text from breaking the Markdown", () => {
     const text = buildLlmsTxt({
       site,

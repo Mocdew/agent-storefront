@@ -2,13 +2,18 @@
 
 import { useMemo, useState } from "react";
 import type { BusinessRow } from "@/lib/backend-browser";
+import { businessMcpPath } from "@/lib/mcp/scope";
+import { PRODUCT_NAME } from "@/lib/product";
 import { qrShape, qrSvg } from "@/lib/qr";
 import { Button, Notice, Section, useOrigin } from "./ui";
 
 // "Add to your assistant" kit (PLAN.md section 3): the booking page link, the
-// connector URL customers add to their AI assistant, and a QR code and
-// printable sign for the shop window. Everything here is public; the private
-// calendar link has its own section.
+// business's own connector URL for customers' AI assistants (an assistant
+// connected to it books only this business), and a QR code and printable sign
+// for the shop window. The QR code opens the booking page, not the connector:
+// a phone camera can do nothing with an MCP address, and the page shows the
+// connector link too. Everything here is public; the private calendar link
+// has its own section.
 
 function CopyField({ label, value }: { label: string; value: string }) {
   const [copied, setCopied] = useState(false);
@@ -42,7 +47,7 @@ function CopyField({ label, value }: { label: string; value: string }) {
 export function Kit({ business }: { business: BusinessRow }) {
   const origin = useOrigin();
   const pageUrl = origin ? `${origin}/b/${business.slug}` : "";
-  const connectorUrl = origin ? `${origin}/api/mcp` : "";
+  const connectorUrl = origin ? `${origin}${businessMcpPath(business.slug)}` : "";
   const qr = useMemo(() => (pageUrl ? qrShape(pageUrl) : null), [pageUrl]);
 
   function downloadQr() {
@@ -72,12 +77,15 @@ export function Kit({ business }: { business: BusinessRow }) {
           </div>
 
           <div className="space-y-2">
-            <h3 className="text-sm font-semibold">For your customers’ AI assistants</h3>
+            <h3 className="text-sm font-semibold">Your connector for AI assistants</h3>
             <p className="text-sm text-stone-600">
               Customers who use Claude, or another assistant that takes MCP connectors, add this link once (in Claude:
-              Customize, Connectors, Add custom connector, with no sign-in). Then they can ask: “Book me an appointment at{" "}
-              {business.name}
-              {business.city ? ` in ${business.city}` : ""}.” Your booking page shows the same steps.
+              Customize, Connectors, Add custom connector, with no sign-in). It books only {business.name}, so they can
+              just ask: “Book me an appointment at {business.name}.” Your booking page shows the same steps, and the QR
+              code below opens it.
+            </p>
+            <p className="text-sm text-stone-600">
+              Assistants that have {PRODUCT_NAME}’s connector for every business find you there too.
             </p>
             {connectorUrl && <CopyField label="Connector link for AI assistants" value={connectorUrl} />}
           </div>
