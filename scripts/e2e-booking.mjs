@@ -17,6 +17,7 @@
 
 import { createClientFromEnv } from "@aws-amplifygen3/backend-client-js";
 import { DateTime } from "luxon";
+import { createTestOwner } from "./lib/test-owner.mjs";
 
 const SITE = process.env.SITE_URL?.replace(/\/$/, "");
 const PASSWORD = process.env.E2E_PASSWORD;
@@ -70,17 +71,10 @@ async function http(method, path, { body, token } = {}) {
 const owners = [];
 
 async function signUp(tag) {
-  const client = createClientFromEnv(); // in Node each client is its own session
   const email = `e2e-${tag}-${RUN}@example.com`;
   owners.push(email);
   console.log("test user:", email);
-  const up = await client.auth.signUp.email({ email, password: PASSWORD, name: `E2E ${tag}` });
-  if (up.error) throw new Error(`sign-up ${email}: ${up.error.code} ${up.error.message}`);
-  if (!up.data.session) {
-    const signIn = await client.auth.signIn.email({ email, password: PASSWORD });
-    if (signIn.error) throw new Error(`sign-in ${email}: ${signIn.error.code} ${signIn.error.message}`);
-  }
-  return client;
+  return createTestOwner(email, PASSWORD, `E2E ${tag}`);
 }
 
 async function accessToken(client) {

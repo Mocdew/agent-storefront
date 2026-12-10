@@ -20,10 +20,10 @@
 //   preview: aws amplifygen3 backend user delete --env preview --email <email> --yes
 
 import { createHash } from "node:crypto";
-import { createClientFromEnv } from "@aws-amplifygen3/backend-client-js";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { Window } from "happy-dom";
 import { DateTime } from "luxon";
+import { createTestOwner } from "./lib/test-owner.mjs";
 
 const SITE = process.env.SITE_URL?.replace(/\/$/, "");
 const PASSWORD = process.env.E2E_PASSWORD;
@@ -134,15 +134,9 @@ let ownerEmail;
 let businessId;
 
 try {
-  owner = createClientFromEnv();
   ownerEmail = `e2e-mcp-app-${RUN}@example.com`;
   console.log("test user:", ownerEmail);
-  const up = await owner.auth.signUp.email({ email: ownerEmail, password: PASSWORD, name: "E2E MCP App" });
-  if (up.error) throw new Error(`sign-up: ${up.error.code} ${up.error.message}`);
-  if (!up.data.session) {
-    const signIn = await owner.auth.signIn.email({ email: ownerEmail, password: PASSWORD });
-    if (signIn.error) throw new Error(`sign-in: ${signIn.error.code} ${signIn.error.message}`);
-  }
+  owner = await createTestOwner(ownerEmail, PASSWORD, "E2E MCP App");
 
   // A published barbershop, open around the clock, so tomorrow always has times.
   const business = must(

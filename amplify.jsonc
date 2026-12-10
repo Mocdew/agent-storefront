@@ -9,5 +9,18 @@
     "build": "npx @aws-amplifygen3/adapter-nextjs",
     "output_directory": ".amplify"
   },
-  "backend": {}
+  "backend": {
+    "auth": {
+      // Shown to owners in the sign-in emails and as the sender's name.
+      "appName": "Agent Storefront",
+      // Owners sign in with a 6-digit code sent to their email: no passwords.
+      // The code also proves they own the address, and the first code creates
+      // the account. Password sign-up is off; password sign-in stays only for
+      // the test owners scripts/lib/test-owner.mjs creates with the admin API.
+      "emailAndPassword": { "enabled": true, "disableSignUp": true },
+      "plugins": {
+        "emailOtp": { "enabled": true }
+      }
+    }
+  }
 }
