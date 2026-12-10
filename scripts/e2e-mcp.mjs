@@ -390,6 +390,35 @@ try {
     !events.some((event) => event.tool === "cancel_appointment" && event.outcome === "not_found"),
   );
 
+  // ---- The owner's per-assistant stats (the assistant_stats view), and who can read them.
+  const stats = must(
+    await owner.from("assistant_stats").select("*").eq("business_id", business.id),
+    "owner reads assistant stats",
+  );
+  const agentBookings = must(
+    await owner.from("bookings").select("id").eq("business_id", business.id).eq("agent_client", ASSISTANT_LABEL),
+    "owner reads bookings",
+  );
+  const mine = stats.find((row) => row.agent_client === ASSISTANT_LABEL);
+  const myEvents = events.filter((event) => event.agent_client === ASSISTANT_LABEL);
+  check(
+    "the owner's assistant stats add up the assistant's calls, checks and bookings",
+    mine?.calls === myEvents.length &&
+      mine?.availability_checks === myEvents.filter((event) => event.tool === "check_availability").length &&
+      mine?.bookings === agentBookings.length &&
+      agentBookings.length > 0 &&
+      Boolean(mine?.last_seen_at),
+    JSON.stringify(mine),
+  );
+  const stranger = await signUp("mcp-other");
+  const strangerStats = await stranger.from("assistant_stats").select("*").eq("business_id", business.id);
+  const anonStats = await createClientFromEnv().from("assistant_stats").select("*").limit(1);
+  check(
+    "another owner sees none of the business's assistant stats, and the anonymous key can't read them",
+    !strangerStats.error && strangerStats.data.length === 0 && anonStats.error?.code === "42501",
+    `${strangerStats.data?.length ?? strangerStats.error?.code} rows, anon ${anonStats.error?.code ?? "read"}`,
+  );
+
   // ---- HTTP around the endpoint.
   const get = await http("GET", "/api/mcp", { headers: { accept: "text/event-stream" } });
   check("GET /api/mcp answers 405: no standalone event stream", get.status === 405, `status ${get.status}`);

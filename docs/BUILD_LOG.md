@@ -300,3 +300,21 @@ Bedrock is still blocked (the Nova 2 Lite quotas are 0, and the AWS Support case
 - `aws amplifygen3 deploy -e production` created `f7s8cel7r1`. The CLI's status check then failed with "Amplify is not available in the us-east-1 Region", which the skill says leaves the deployment running, so `deployment get --id f7s8cel7r1 -e production` was read instead: `SUCCEEDED` in 35 s, and `env get` shows it active.
 - Checks that create no data: `/`, `/dashboard` and `/login` answer 200; `/api/mcp` answers 405 to GET, 204 to a preflight (now exposing `Retry-After`) and lists the five tools; an empty booking with a made-up bypass token gets 400, so the token is ignored. The runtime log shows the same address source as preview: `cloudfront-viewer-address`.
 - The end-to-end scripts weren't run on production.
+
+### The owner dashboard: assistant badge, stats and live updates (PLAN.md sections 3 and 4)
+
+- **Badge.** A booking made through an AI assistant gets a violet "AI assistant" badge, and its details say which one ("via Anthropic/ClaudeAI"). The name is what the assistant sent, without its version (`lib/assistants.ts`), so one assistant's releases count together. A long User-Agent is shortened to 40 characters, with the full name on hover.
+- **Per-assistant stats.** A new section, "AI assistants", shows for the last 30 days: bookings through an assistant out of all bookings, how many times open times were checked, and a table per assistant (bookings, times checked, all requests, last seen).
+  - The numbers come from a new view, `assistant_stats` (migration `20261210082003_create_assistant_stats.sql`), over `agent_events` (calls that named the business) and `bookings` (`source = 'agent'`), grouped by business and assistant. It is `security_invoker`, so the owner's policies on both tables apply, and it is granted to `authenticated` only.
+  - The section reloads when the bookings list changes, not on a timer of its own.
+  - `find_businesses` calls name no business, so searches that list the business aren't counted yet; the section says so.
+- **Live updates.** The Data API has no subscriptions, so the bookings list polls (`lib/live-poller.ts`, `app/dashboard/use-live-polling.ts`):
+  - every 10 seconds, only while the tab is visible;
+  - it stops after 10 minutes without a pointer, key, scroll or touch on the page, and says "Updates paused while you're away"; any activity, or coming back to the tab, polls at once and starts again;
+  - a poll doesn't start while the last one is still loading.
+  - A booking that arrives while the page is open is highlighted and marked "New", and a screen reader hears "1 new booking."
+  - The list's display (`bookings-view.tsx`) and its polling (`use-bookings-feed.ts`) are now apart from the owner's data access, so the read-only demo can show the same list.
+- **Tests**
+  - `npm test`: 119 unit tests, 10 of them new: the poller's timing with fake timers (10-second polls, the 10-minute idle stop, starting again on activity, hidden tabs, no double poll), assistant names and how the stats merge.
+  - `scripts/e2e-mcp.mjs` now checks that the owner's `assistant_stats` row matches the assistant's logged calls, checks and bookings, that another owner sees none of it, and that the anonymous key gets `42501`. It signs up a second test owner for that. Locally all 40 checks passed.
+  - In the built-in browser, against the local stack, with a test owner and four bookings (three through two assistants, one from the booking page): the badges, the "via" names and the stats were right; a booking made through `/api/mcp` with the page open appeared within 10 seconds, highlighted and marked New, and the stats moved to "4 of 5"; the layout held at phone width. The test owners were deleted afterwards.

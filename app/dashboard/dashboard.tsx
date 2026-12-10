@@ -2,8 +2,9 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { backend, refreshPublicPage, type BusinessRow } from "@/lib/backend-browser";
+import { AssistantStatsSection } from "./assistant-stats";
 import { BookingsList } from "./bookings-list";
 import { CreateBusiness } from "./create-business";
 import { HoursEditor } from "./hours-editor";
@@ -19,6 +20,7 @@ type Load =
 
 const SECTIONS = [
   { id: "bookings", label: "Bookings" },
+  { id: "assistants", label: "AI assistants" },
   { id: "services", label: "Services" },
   { id: "hours", label: "Hours" },
   { id: "days-off", label: "Days off" },
@@ -95,6 +97,9 @@ export function Dashboard() {
 function BusinessDashboard({ business, onChange }: { business: BusinessRow; onChange: (b: BusinessRow) => void }) {
   const [publishing, setPublishing] = useState(false);
   const [publishError, setPublishError] = useState<string | null>(null);
+  // Bumped when the bookings list sees a change, so the stats reload with it.
+  const [bookingsVersion, setBookingsVersion] = useState(0);
+  const bookingsChanged = useCallback(() => setBookingsVersion((version) => version + 1), []);
   const pagePath = `/b/${business.slug}`;
 
   async function togglePublished() {
@@ -178,7 +183,8 @@ function BusinessDashboard({ business, onChange }: { business: BusinessRow; onCh
         ))}
       </nav>
 
-      <BookingsList business={business} />
+      <BookingsList business={business} onChange={bookingsChanged} />
+      <AssistantStatsSection business={business} version={bookingsVersion} />
       <ServicesEditor businessId={business.id} />
       <HoursEditor businessId={business.id} />
       <TimeOffEditor business={business} />

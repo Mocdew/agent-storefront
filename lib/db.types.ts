@@ -312,7 +312,17 @@ export type Database = {
       }
     }
     Views: {
-      [_ in never]: never
+      assistant_stats: {
+        Row: {
+          agent_client: string | null
+          availability_checks: number | null
+          bookings: number | null
+          business_id: string | null
+          calls: number | null
+          last_seen_at: string | null
+        }
+        Relationships: []
+      }
     }
     Functions: {
       book_slot: {
