@@ -562,7 +562,21 @@ Two items from PLAN.md that no week had asked for yet: the "should have" per-bus
   - the seven assistant events the run left without a business or on a demo business
   - the demo booking that `e2e-demo` made and cancelled
 
+### Production release
+
+- On the owner's yes, typed in this session.
+- **Before deploying:**
+  - Production served `0zagvmo8p2` (week 3), noted in case the site had to roll back.
+  - All 13 migrations were applied there, and this release adds none.
+  - `AGENT_API_ENABLED` is on, and `RATE_LIMIT_BYPASS_TOKEN` isn't set, as it never should be in production.
+- `aws amplifygen3 deploy -e production` succeeded in 47 s: migrations 10 s (0 applied, 13 skipped), build 26 s, deploy 8.2 s. The backend was `READY`, and `/health` and the site answered 200. The new deployment is `13nb22kp8b`.
+- **A read-only check afterwards,** with no tool calls, so nothing was logged or booked:
+  - `/api/mcp/b/demo-marias-barbershop` answers as `agent-storefront-demo-marias-barbershop` 0.4.0 and declares MCP Apps. A malformed slug gets a 404.
+  - On both endpoints, `check_availability` and `book_appointment` point to the picker, and the page is served with no outside domains allowed. Its CSP hashes match its script and stylesheet, and it loads nothing.
+  - The page is byte for byte the one that passed on preview: same address (`slot-picker-f38206e9dca3.html`), 17,456 bytes.
+  - The demo booking page and `/llms.txt` offer the business's own connector.
+  - Demo businesses carry no JSON-LD, by design. So the JSON-LD was checked on production's one non-demo business: its `ReserveAction` offers the business's connector as a second entry point.
+
 ### Still to do
 
-- **Production:** not deployed. The release needs no migration and no new variable, and waits for the owner's yes.
 - **The picker in Claude itself:** only a real Claude conversation can show whether Claude renders it as the reference host does. That needs a connector on the owner's Claude account to a deployed site. The steps are in the README.
