@@ -2,7 +2,8 @@
 // deployment where scripts/demo-seed.sql has run: the home page's way in, the
 // demo booking page's banner, a visitor's booking showing up in the public
 // owner view (/api/demo) as "First L." and nothing more, demo marking in the
-// MCP tools and llms.txt, and the edge-cache headers.
+// MCP tools and llms.txt, and the edge-cache headers. It also checks two
+// site-wide things that need no account: robots.txt and the security headers.
 //
 // It signs up no one. It books one slot at the featured demo business with an
 // @example.com contact, then cancels it; the daily clean-up removes it a day
@@ -88,6 +89,24 @@ check("demo booking page has no schema.org business data", !page.text.includes("
 const demoPage = await http("GET", "/demo");
 check("/demo loads", demoPage.status === 200, `status ${demoPage.status}`);
 
+// ---- Site-wide: robots.txt and security headers.
+const robots = await http("GET", "/robots.txt");
+check(
+  "robots.txt keeps crawlers out of owner pages and private links",
+  robots.status === 200 && ["/dashboard", "/manage/", "/calendar/", "/api/"].every((path) => robots.text.includes(`Disallow: ${path}`)),
+);
+check(
+  "pages can't be framed, and send nosniff, a referrer policy and HSTS",
+  /frame-ancestors 'none'/.test(home.headers.get("content-security-policy") ?? "") &&
+    home.headers.get("x-frame-options") === "DENY" &&
+    home.headers.get("x-content-type-options") === "nosniff" &&
+    Boolean(home.headers.get("referrer-policy")) &&
+    /max-age=\d+/.test(home.headers.get("strict-transport-security") ?? ""),
+  ["content-security-policy", "x-frame-options", "x-content-type-options", "referrer-policy", "strict-transport-security"]
+    .map((name) => `${name}: ${home.headers.get(name) ? "set" : "missing"}`)
+    .join(", "),
+);
+
 // ---- The demo API.
 const list = await http("GET", "/api/demo");
 const businesses = list.json?.businesses ?? [];
@@ -109,6 +128,26 @@ const details = await tool("get_business", { slug: SLUG });
 check("get_business marks the demo business", details.data.demo === true && details.text.includes("DEMO BUSINESS"));
 const llms = await http("GET", "/llms.txt");
 check("llms.txt marks the demo business", llms.text.includes(`/b/${SLUG})`) && llms.text.includes("Demo business: bookings here aren't real"));
+check("llms.txt says how to try it without signing up", llms.text.includes("## Try it without signing up") && llms.text.includes("/demo)"));
+
+// ---- A sample booking's request id (predictable by design) gives a stranger nothing.
+const sampleDate = DateTime.now().setZone("America/Chicago").toISODate();
+const anyService = details.data.services?.[0]?.service_id;
+const replay = await http("POST", "/api/bookings", {
+  body: {
+    slug: SLUG,
+    serviceId: anyService,
+    start: DateTime.now().plus({ days: 3 }).toISO(),
+    name: "Stranger",
+    contact: `stranger-${RUN}@example.com`,
+    requestId: `demo-sample-${sampleDate}-1`,
+  },
+});
+check(
+  "replaying a sample booking's request id with another contact returns no code or link",
+  replay.status === 409 && replay.json?.error === "request_id_reused" && !replay.json?.booking && !replay.json?.manageUrl,
+  `status ${replay.status} ${replay.json?.error ?? ""}`,
+);
 
 // ---- A visitor books; the owner view shows "First L." and nothing more.
 const service = details.data.services?.find((item) => item.name === "Classic haircut") ?? details.data.services?.[0];
@@ -150,6 +189,16 @@ if (booked?.booking?.id) {
     !body.includes(contact) && !body.includes(booked.booking.confirmation_code) && !body.includes("Demovisitor"),
   );
   check("a visitor's booking isn't marked as a sample", row?.sample === false);
+  const shown = JSON.parse(body);
+  const names = [
+    ...(shown.stats?.assistants ?? []).map((stat) => stat.agent_client),
+    ...(shown.bookings ?? []).map((booking) => booking.agent_client),
+  ].filter(Boolean);
+  check(
+    "the owner view names assistants only from its fixed list",
+    names.length > 0 && !names.some((name) => /E2E|e2e-|\//.test(name)),
+    [...new Set(names)].join(", "),
+  );
 
   // Cancel it, as the visitor would from the manage page.
   const token = booked.manageUrl ? new URL(booked.manageUrl).pathname.split("/").pop() : null;

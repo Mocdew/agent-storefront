@@ -51,7 +51,8 @@ export function Kit({ business }: { business: BusinessRow }) {
     link.href = URL.createObjectURL(blob);
     link.download = `${business.slug}-qr.svg`;
     link.click();
-    URL.revokeObjectURL(link.href);
+    // Later, not at once: Safari and Firefox can cancel a download whose URL is revoked straight after the click.
+    setTimeout(() => URL.revokeObjectURL(link.href), 10_000);
   }
 
   return (

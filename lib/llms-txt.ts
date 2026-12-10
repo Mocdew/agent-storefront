@@ -1,4 +1,5 @@
 import { categoryLabel } from "./categories";
+import { FEATURED_DEMO_SLUG } from "./demo";
 import { PRODUCT_NAME } from "./product";
 
 // The site-wide /llms.txt (llmstxt.org): what this site is and how an AI
@@ -16,9 +17,14 @@ export interface DirectoryEntry {
   demo: boolean;
 }
 
-/** One line of text: no line breaks or Markdown link syntax from owner-written fields. */
+/**
+ * One line of text from an owner-written field: no line breaks, and no square
+ * or angle brackets, so it can't close a link's text or open a link or tag.
+ * Parentheses stay ("Maria's Barbershop (Demo)"): without "]" they can't form
+ * a link.
+ */
 function plain(text: string): string {
-  return text.replace(/[\r\n]+/g, " ").replace(/[[\]()<>]/g, "").trim();
+  return text.replace(/[\r\n]+/g, " ").replace(/[[\]<>]/g, "").trim();
 }
 
 export function buildLlmsTxt({ site, businesses }: { site: string; businesses: DirectoryEntry[] }): string {
@@ -37,6 +43,7 @@ export function buildLlmsTxt({ site, businesses }: { site: string; businesses: D
     "- A booking: `find_businesses`, then `check_availability`, then confirm the business, service, time, price and the customer's name and contact with the user, then `book_appointment`. Give the user the confirmation code and the manage link it returns.",
     "- Requests are rate-limited per address and per assistant. A refused call says how long to wait.",
     "",
+    ...tryIt(site, businesses),
     "## Book on the web",
     "",
     "- Every business has a booking page at `/b/<slug>`, with JSON-LD: a LocalBusiness type, opening hours, an offer catalog of services and prices, and a ReserveAction.",
@@ -50,7 +57,7 @@ export function buildLlmsTxt({ site, businesses }: { site: string; businesses: D
   } else {
     for (const business of businesses) {
       const place = [business.city, business.region].filter(Boolean).map((part) => plain(part!)).join(", ");
-      const what = [categoryLabel(business.category), place && `in ${place}`].filter(Boolean).join(" ");
+      const what = [plain(categoryLabel(business.category)), place && `in ${place}`].filter(Boolean).join(" ");
       const demo = business.demo ? " Demo business: bookings here aren't real appointments." : "";
       lines.push(`- [${plain(business.name)}](${site}/b/${business.slug}): ${what}.${demo}`);
     }
@@ -70,4 +77,21 @@ export function buildLlmsTxt({ site, businesses }: { site: string; businesses: D
     "",
   );
   return lines.join("\n");
+}
+
+/** How to try the product with no account, when the demo businesses are there. */
+function tryIt(site: string, businesses: DirectoryEntry[]): string[] {
+  const demos = businesses.filter((business) => business.demo);
+  if (demos.length === 0) return [];
+  const featured = demos.find((business) => business.slug === FEATURED_DEMO_SLUG) ?? demos[0];
+  const place = featured.city ? ` in ${plain(featured.city)}` : "";
+  const name = plain(featured.name).replace(/\s*\(Demo\)$/, "");
+  return [
+    "## Try it without signing up",
+    "",
+    `- The businesses marked "Demo business" below are made up, for trying the whole loop. Book one [on its page](${site}/b/${featured.slug}), or through the MCP endpoint (ask an assistant: "Book me an appointment at ${name}${place}."). Use any name and an @example.com email.`,
+    `- Then open [the owner's view](${site}/demo), read-only and public: the booking arrives within seconds, with a badge when an assistant made it, and the assistant's stats.`,
+    "- Visitors' demo bookings are removed within a day.",
+    "",
+  ];
 }

@@ -256,7 +256,9 @@ export type BookingError =
   | "outside_hours"
   | "closed"
   | "limit_reached"
-  | "slot_taken";
+  | "slot_taken"
+  /** The request_id already booked here for a different contact. */
+  | "request_id_reused";
 
 export type BookingOutcome =
   | { ok: true; replayed: boolean; booking: Booking }

@@ -344,6 +344,27 @@ describe("book_appointment", () => {
     expect(result.data.next_step).toContain("new request_id");
   });
 
+  it("gives no booking details when the request_id belongs to someone else's booking", async () => {
+    const deps = fakeDeps({
+      createBooking: vi.fn(async () => ({
+        ok: false as const,
+        error: "request_id_reused" as const,
+        message: "That request_id was already used for another booking at this business. Make up a new one.",
+      })),
+    });
+    const result = await run(bookAppointment, BOOK_ARGS, deps);
+    expect(result.isError).toBe(true);
+    expect(result.data.error).toBe("request_id_reused");
+    expect(result.data.next_step).toContain("new request_id");
+    expect(result.text).not.toMatch(/confirmation code/i);
+  });
+
+  it("says when a booking is at a demo business", async () => {
+    const deps = fakeDeps({ getBusiness: vi.fn(async () => ({ ...BUSINESS, isDemo: true })) });
+    const { text } = await run(bookAppointment, BOOK_ARGS, deps);
+    expect(text).toContain("DEMO BUSINESS");
+  });
+
   it("offers the nearest open times when the slot was just taken", async () => {
     const alternatives = [slot("2026-12-15T09:00"), slot("2026-12-15T13:00")];
     const deps = fakeDeps({

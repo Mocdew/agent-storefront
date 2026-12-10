@@ -16,9 +16,10 @@ Make an independent appointment business bookable by AI assistants in five minut
 - **The owner's view of AI assistants.** Bookings made through an assistant carry an "AI assistant" badge with its name, and a 30-day summary shows which assistants checked times and booked. The bookings list updates itself every 10 seconds while the owner is on the page.
 - **A calendar feed** for Google Calendar, Apple Calendar or Outlook, behind a private signed link the owner can replace or turn off from the dashboard.
 - **An "Add to your assistant" kit** in the dashboard: the booking page link, the connector link customers add to their AI assistant, a QR code, and a printable shop-window sign (`/b/<slug>/sign`). Every booking page also explains how to book through an assistant.
-- **A demo you can try without signing up.** Three made-up businesses in Austin, TX, named "(Demo)", take bookings on their pages and through the MCP endpoint, and `/demo` shows the owner's view of them, read-only: bookings arriving every few seconds, with the assistant badge and stats. Customers show there as first name and initial only. Assistants and `/llms.txt` are told these businesses are demos, and their pages stay out of search engines.
+- **A demo you can try without signing up.** Three made-up businesses in Austin, TX, named "(Demo)", take bookings on their pages and through the MCP endpoint, and `/demo` shows the owner's view of them, read-only: bookings arriving every few seconds, with the assistant badge and stats. Customers show there as first name and initial only, and assistants only by names from a fixed list. Assistants and `/llms.txt` are told these businesses are demos, and their pages stay out of search engines.
+- **Security headers and `robots.txt`.** Pages can't be framed and send `nosniff`, a referrer policy and HSTS (`next.config.ts`); `robots.txt` keeps crawlers out of the dashboard, private links and the APIs.
 - **`/llms.txt`**, which explains the site, the MCP tools and the published businesses to AI assistants and reviewers.
-- **Rate limits** on `/api/mcp`, `/api/bookings` and `/api/manage/cancel`, per address and per assistant. A refused request gets 429 with `Retry-After` (or, for a tool call, an error result saying when to try again) and never reaches the database.
+- **Rate limits** on `/api/mcp`, `/api/bookings` and `/api/manage/cancel`, per address, and per assistant at each address (an assistant's name is whatever the caller sends, so it never counts across addresses). A refused request gets 429 with `Retry-After` (or, for a tool call, an error result saying when to try again) and never reaches the database.
 
 ## Coming next
 
@@ -117,7 +118,7 @@ Set these in each environment, then redeploy: variables take effect on the next 
 
 ## Keep-alive
 
-On the free plan, Amplify pauses the whole backend once none of its environments has been used for 7 days. To prevent that, [`.github/workflows/keep-alive.yml`](.github/workflows/keep-alive.yml) calls `/api/cron/daily` once a day, and that route runs one database query. The same call tidies the demo: it removes visitors' demo bookings a day after they end (or are cancelled) and adds the next few days' sample bookings. It needs these settings:
+On the free plan, Amplify pauses the whole backend once none of its environments has been used for 7 days. To prevent that, [`.github/workflows/keep-alive.yml`](.github/workflows/keep-alive.yml) calls `/api/cron/daily` once a day, and that route runs one database query. The same call tidies the demo: it removes visitors' demo bookings a day after they were made, and adds the next few days' sample bookings. It needs these settings:
 
 - **GitHub repository secrets:** `KEEPALIVE_URL` (the base URL to ping) and `CRON_SECRET`.
 - **Amplify secret:** the same `CRON_SECRET`, set with `aws amplifygen3 var set CRON_SECRET --secret`.

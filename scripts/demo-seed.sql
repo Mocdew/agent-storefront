@@ -15,27 +15,31 @@
 --
 -- Production gets it only with the owner's go-ahead.
 
+-- The owner must have a verified email. Sign-up doesn't verify addresses, so
+-- anyone could register demo-owner@example.com first; only `backend user
+-- create --email-verified` (or a link sent to an inbox nobody has, at
+-- example.com) makes it verified.
 do $$
 begin
-  if not exists (select 1 from auth."user" where email = 'demo-owner@example.com') then
-    raise exception 'Create the demo owner (demo-owner@example.com) first: see the top of scripts/demo-seed.sql.';
+  if not exists (select 1 from auth."user" where email = 'demo-owner@example.com' and "emailVerified") then
+    raise exception 'Create the demo owner (demo-owner@example.com, email verified) first: see the top of scripts/demo-seed.sql. If an unverified account with that email exists, someone else made it: delete it first.';
   end if;
 end;
 $$;
 
 with owner as (
-  select id from auth."user" where email = 'demo-owner@example.com'
+  select id from auth."user" where email = 'demo-owner@example.com' and "emailVerified"
 ),
 demo(slug, name, category, description, address, postal_code, lat, lng, booking_mode, buffer_min, slot_step_min) as (
   values
     ('demo-marias-barbershop', 'Maria''s Barbershop (Demo)', 'barbershop',
-     'Demo business: bookings here are practice, not real appointments, and are cleared a day after they end. Fades, classic cuts and beard work on East Cesar Chavez, with walk-ins welcome when the chair is free.',
+     'Demo business: bookings here are practice, not real appointments, and are removed within a day. Fades, classic cuts and beard work on East Cesar Chavez, with walk-ins welcome when the chair is free.',
      '1100 E Cesar Chavez St', '78702', 30.2596, -97.7331, 'auto', 5, 15),
     ('demo-lotus-nail-studio', 'Lotus Nail Studio (Demo)', 'nail-salon',
-     'Demo business: bookings here are practice, not real appointments, and are cleared a day after they end. Gel and classic manicures, pedicures and nail art on South Congress.',
+     'Demo business: bookings here are practice, not real appointments, and are removed within a day. Gel and classic manicures, pedicures and nail art on South Congress.',
      '1500 S Congress Ave', '78704', 30.2492, -97.7497, 'auto', 10, 15),
     ('demo-eastside-massage', 'Eastside Massage (Demo)', 'massage',
-     'Demo business: bookings here are practice, not real appointments, and are cleared a day after they end. Swedish, deep tissue and sports massage. New bookings wait for the therapist to confirm them.',
+     'Demo business: bookings here are practice, not real appointments, and are removed within a day. Swedish, deep tissue and sports massage. New bookings wait for the therapist to confirm them.',
      '2000 E 6th St', '78702', 30.2628, -97.7228, 'approve', 15, 30)
 )
 insert into public.businesses

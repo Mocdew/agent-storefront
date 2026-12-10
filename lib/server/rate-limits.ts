@@ -101,9 +101,9 @@ export function limitCancel(request: Request): Verdict {
   return limit(client, cancelChecks(client.address));
 }
 
-export function limitCalendarFeed(request: Request): Verdict {
-  const client = clientOf(request);
-  return limit(client, calendarChecks(client.address));
+/** A fetch of one calendar feed, after its link was checked. */
+export function limitCalendarFeed(request: Request, businessId: string): Verdict {
+  return limit(clientOf(request), calendarChecks(businessId));
 }
 
 export function limitDemoView(request: Request): Verdict {

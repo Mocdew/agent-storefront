@@ -17,8 +17,13 @@ export const CATEGORIES = [
   { value: "other", label: "Other", schemaType: "LocalBusiness" },
 ] as const;
 
+/**
+ * The label for a category value. Owners pick from CATEGORIES, but the Data
+ * API would let one write any text, line breaks included; that text reaches
+ * llms.txt and the MCP tools, so anything unknown reads as "Other".
+ */
 export function categoryLabel(value: string): string {
-  return CATEGORIES.find((category) => category.value === value)?.label ?? value;
+  return CATEGORIES.find((category) => category.value === value)?.label ?? "Other";
 }
 
 export function schemaTypeFor(value: string): string {

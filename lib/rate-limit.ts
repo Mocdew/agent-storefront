@@ -48,16 +48,23 @@ export const POLICIES = {
   mcpRequests: { name: "mcp:address", rates: [{ max: 120, perMs: MINUTE }, { max: 2000, perMs: HOUR }] },
   /** MCP tool calls, which query the database, per client address. */
   toolCallsPerAddress: { name: "tools:address", rates: [{ max: 60, perMs: MINUTE }, { max: 600, perMs: HOUR }] },
-  /** MCP tool calls per assistant, by the name it sends, so one runaway assistant can't crowd out the others. */
-  toolCallsPerAssistant: { name: "tools:assistant", rates: [{ max: 300, perMs: MINUTE }] },
+  /**
+   * MCP tool calls per assistant at one address, by the name it sends: below the address's own allowance, so on
+   * an address several assistants share, one runaway assistant can't use it all. Never across addresses: the name
+   * is whatever the caller says, so a count across addresses would let anyone use up a real assistant's allowance.
+   */
+  toolCallsPerAssistant: { name: "tools:assistant", rates: [{ max: 40, perMs: MINUTE }] },
   /** Booking attempts, from the booking page or an assistant, per client address. */
   bookingsPerAddress: { name: "bookings:address", rates: [{ max: 10, perMs: 10 * MINUTE }, { max: 30, perMs: DAY }] },
-  bookingsPerAssistant: { name: "bookings:assistant", rates: [{ max: 60, perMs: 10 * MINUTE }] },
+  bookingsPerAssistant: { name: "bookings:assistant", rates: [{ max: 6, perMs: 10 * MINUTE }] },
   /** Cancellations, from a manage link or an assistant, per client address. */
   cancelsPerAddress: { name: "cancels:address", rates: [{ max: 10, perMs: 10 * MINUTE }, { max: 30, perMs: DAY }] },
-  cancelsPerAssistant: { name: "cancels:assistant", rates: [{ max: 60, perMs: 10 * MINUTE }] },
-  /** Calendar feed fetches with a valid link, per client address. Calendar apps check every hour or so. */
-  calendarFeeds: { name: "calendar:address", rates: [{ max: 30, perMs: MINUTE }, { max: 300, perMs: HOUR }] },
+  cancelsPerAssistant: { name: "cancels:assistant", rates: [{ max: 6, perMs: 10 * MINUTE }] },
+  /**
+   * Fetches of one calendar feed (a valid link). Calendar apps check every hour or so, from fetchers that serve
+   * many feeds from a few addresses, so this counts per feed, not per address.
+   */
+  calendarFeeds: { name: "calendar:feed", rates: [{ max: 20, perMs: MINUTE }, { max: 120, perMs: HOUR }] },
   /** The demo owner view's data that got past the edge cache, per client address. It polls every 10 seconds. */
   demoViews: { name: "demo:address", rates: [{ max: 60, perMs: MINUTE }, { max: 1000, perMs: HOUR }] },
 } satisfies Record<string, Policy>;
@@ -84,7 +91,7 @@ export class RateLimiter {
   /** Takes one request from every bucket the checks name, or from none if any is empty. */
   take(checks: Check[]): Verdict {
     const now = this.now();
-    const touched: { id: string; bucket: Bucket }[] = [];
+    const touched: { id: string; bucket: Bucket; known: boolean }[] = [];
     let refusedBy: string | null = null;
     let retryAfterSec = 0;
 
@@ -92,7 +99,7 @@ export class RateLimiter {
       for (const [index, rate] of policy.rates.entries()) {
         const id = `${policy.name}#${index}|${key}`;
         const bucket = this.refill(id, rate, now);
-        touched.push({ id, bucket });
+        touched.push({ id, bucket, known: this.buckets.has(id) });
         if (bucket.tokens < 1) {
           const wait = Math.max(1, Math.ceil(((1 - bucket.tokens) * rate.perMs) / rate.max / SECOND));
           if (wait > retryAfterSec) {
@@ -103,9 +110,11 @@ export class RateLimiter {
       }
     }
 
-    for (const { id, bucket } of touched) {
+    for (const { id, bucket, known } of touched) {
       if (!refusedBy) bucket.tokens -= 1;
-      this.store(id, bucket);
+      // A refused request adds no new buckets: else a client could flood the
+      // table with made-up names and push other clients' counts out.
+      if (!refusedBy || known) this.store(id, bucket);
     }
     return refusedBy ? { ok: false, policy: refusedBy, retryAfterSec } : { ok: true };
   }
@@ -220,7 +229,7 @@ export function mcpRequestChecks(address: string): Check[] {
  * the booking page and the manage page.
  */
 export function toolCallChecks(tool: string, address: string, assistant: string | null): Check[] {
-  const who = assistant ?? "unnamed";
+  const who = `${assistant ?? "unnamed"}@${address}`;
   const checks: Check[] = [
     { policy: POLICIES.toolCallsPerAddress, key: address },
     { policy: POLICIES.toolCallsPerAssistant, key: who },
@@ -244,8 +253,9 @@ export function cancelChecks(address: string): Check[] {
   return [{ policy: POLICIES.cancelsPerAddress, key: address }];
 }
 
-export function calendarChecks(address: string): Check[] {
-  return [{ policy: POLICIES.calendarFeeds, key: address }];
+/** Fetches of one calendar feed, keyed by its business. */
+export function calendarChecks(businessId: string): Check[] {
+  return [{ policy: POLICIES.calendarFeeds, key: businessId }];
 }
 
 export function demoChecks(address: string): Check[] {

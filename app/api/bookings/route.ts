@@ -33,6 +33,7 @@ const STATUS: Record<BookingError, number> = {
   closed: 422,
   limit_reached: 429,
   slot_taken: 409,
+  request_id_reused: 409,
 };
 
 export async function POST(request: Request) {

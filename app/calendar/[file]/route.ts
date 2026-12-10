@@ -24,7 +24,7 @@ export async function GET(request: Request, ctx: RouteContext<"/calendar/[file]"
   const ref = token ? feedRefFromToken(token) : null;
   if (!ref) return notFound();
 
-  const verdict = limitCalendarFeed(request);
+  const verdict = limitCalendarFeed(request, ref.businessId);
   if (!verdict.ok) {
     return new Response(`Too many requests for this calendar. Wait ${waitText(verdict.retryAfterSec)}, then try again.\n`, {
       status: 429,

@@ -37,6 +37,7 @@ const FRIENDLY: Record<string, string> = {
   outside_hours: "That time isn't available for this service any more. Pick another time.",
   closed: "The business is closed at that time. Pick another time.",
   limit_reached: "You've made the most bookings allowed here for one day. Contact the business to book more.",
+  request_id_reused: "Something went wrong with this booking request. Try again.",
 };
 
 const PERIODS = [
@@ -171,6 +172,8 @@ export function BookingForm({
         setSelected(null);
         setRefreshCount((count) => count + 1);
       }
+      // A retry after the customer changed their contact: the next try is a new request.
+      if (error === "request_id_reused") requestId.current = null;
       setOutcome({
         kind: "failed",
         message:

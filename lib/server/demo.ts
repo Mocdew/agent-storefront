@@ -1,12 +1,13 @@
 import "server-only";
 import type { AssistantStatsRow } from "@/lib/assistants";
-import { FEATURED_DEMO_SLUG, shortName } from "@/lib/demo";
+import { demoAssistantName, FEATURED_DEMO_SLUG, shortName } from "@/lib/demo";
 import { cleanText } from "@/lib/text";
 import { database } from "./db";
 
 // Data for the public, read-only demo owner view (/demo, /api/demo). Runs as
 // amplify_admin, so it reads demo businesses only, and returns customers as
-// "First L." with no contact, note or confirmation code.
+// "First L." with no contact, note or confirmation code, and assistants only
+// by names from a fixed list (demoAssistantName).
 
 export interface DemoBusiness {
   slug: string;
@@ -116,12 +117,16 @@ export async function getDemoView(slug: string): Promise<DemoView | null> {
       status: booking.status,
       customer_name: shortName(cleanText(booking.customer_name, 100) ?? ""),
       source: booking.source,
-      agent_client: cleanText(booking.agent_client, 100),
+      agent_client: demoAssistantName(booking.agent_client),
       services: { name: cleanText(booking.service_name, 100) ?? "Service" },
       sample: booking.sample,
     })),
     stats: {
-      assistants: stats.rows.map((stat) => ({ ...stat, last_seen_at: stat.last_seen_at ? new Date(stat.last_seen_at).toISOString() : null })),
+      assistants: stats.rows.map((stat) => ({
+        ...stat,
+        agent_client: demoAssistantName(stat.agent_client) ?? "",
+        last_seen_at: stat.last_seen_at ? new Date(stat.last_seen_at).toISOString() : null,
+      })),
       allBookings: total.rows[0]?.count ?? 0,
     },
   };

@@ -181,7 +181,7 @@ describe("what each endpoint counts", () => {
     expect(names("find_businesses")).toEqual(["tools:address", "tools:assistant"]);
     expect(names("book_appointment")).toEqual(["tools:address", "tools:assistant", "bookings:address", "bookings:assistant"]);
     expect(names("cancel_appointment")).toEqual(["tools:address", "tools:assistant", "cancels:address", "cancels:assistant"]);
-    expect(toolCallChecks("get_business", "a", null)[1].key).toBe("unnamed");
+    expect(toolCallChecks("get_business", "a", null)[1].key).toBe("unnamed@a");
   });
 
   it("shares the booking count between the booking page and assistants on one address", () => {
@@ -195,14 +195,32 @@ describe("what each endpoint counts", () => {
     expect(limiter.take(toolCallChecks("get_business", address, "Claude/1.0")).ok).toBe(true);
   });
 
-  it("limits one assistant across addresses", () => {
+  it("keeps one assistant on a shared address from using the whole address's allowance", () => {
     const limiter = new RateLimiter({ now: clock().now });
+    const shared = "198.51.100.10";
     let allowed = 0;
-    for (let i = 0; i < 400; i++) {
-      if (limiter.take(toolCallChecks("get_business", `198.51.100.${i % 200}`, "Runaway/0.1")).ok) allowed++;
+    for (let i = 0; i < 100; i++) {
+      if (limiter.take(toolCallChecks("get_business", shared, "Runaway/0.1")).ok) allowed++;
     }
-    expect(allowed).toBe(300);
-    expect(limiter.take(toolCallChecks("get_business", "203.0.113.1", "Other/1.0")).ok).toBe(true);
+    expect(allowed).toBe(40);
+    expect(limiter.take(toolCallChecks("get_business", shared, "Other/1.0")).ok).toBe(true);
+  });
+
+  it("never lets other addresses use up an assistant's allowance by sending its name", () => {
+    const limiter = new RateLimiter({ now: clock().now });
+    for (let i = 0; i < 50; i++) {
+      for (let j = 0; j < 12; j++) limiter.take(toolCallChecks("book_appointment", `203.0.113.${i}`, "claude-ai/1.0"));
+    }
+    expect(limiter.take(toolCallChecks("book_appointment", "198.51.100.10", "claude-ai/1.0")).ok).toBe(true);
+  });
+
+  it("adds no new buckets for refused requests", () => {
+    const limiter = new RateLimiter({ now: clock().now });
+    const address = "198.51.100.10";
+    for (let i = 0; i < 60; i++) limiter.take(toolCallChecks("get_business", address, `name-${i % 30}`));
+    const held = limiter.size;
+    for (let i = 0; i < 100; i++) limiter.take(toolCallChecks("get_business", address, `fresh-${i}`));
+    expect(limiter.size).toBe(held);
   });
 });
 

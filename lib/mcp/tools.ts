@@ -671,6 +671,7 @@ const BOOKING_ERRORS: Record<string, string> = {
   too_far: "Use check_availability with an earlier date.",
   outside_hours: "Use a start exactly as check_availability returned it for this service.",
   closed: "Use check_availability for open times.",
+  request_id_reused: "If this is a new booking, call book_appointment again with a new request_id, such as a new UUID.",
 };
 
 export const bookAppointment = defineTool({
@@ -839,9 +840,14 @@ export const bookAppointment = defineTool({
     };
     const what = `${service.name} at ${business.name}, ${when(booking.start)} (${booking.timezone} time)`;
     const text = [
+      business.isDemo
+        ? "DEMO BUSINESS: this is a practice booking at a made-up business. Nobody will contact the customer, and it's removed within a day. Tell the user."
+        : null,
       booking.status === "confirmed"
         ? `Booked: ${what}.`
-        : `Requested: ${what}. ${business.name} confirms each booking by hand and will contact the customer; it isn't final until then.`,
+        : business.isDemo
+          ? `Requested: ${what}. At a real business that confirms by hand, the owner would contact the customer.`
+          : `Requested: ${what}. ${business.name} confirms each booking by hand and will contact the customer; it isn't final until then.`,
       `Confirmation code: ${booking.confirmationCode}.`,
       manageUrl
         ? `Manage or cancel: ${manageUrl}`
