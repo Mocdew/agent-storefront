@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { cache } from "react";
 import { categoryLabel } from "@/lib/categories";
+import { PRODUCT_NAME } from "@/lib/product";
 import { businessJsonLd, jsonLdText } from "@/lib/schema-org";
 import { siteUrl } from "@/lib/server/site";
 import { getPublicBusiness } from "@/lib/server/storefront";
@@ -42,6 +43,7 @@ export default async function BusinessPage(props: PageProps<"/b/[slug]">) {
   if (!business) notFound();
 
   const pageUrl = `${siteUrl() ?? ""}/b/${business.slug}`;
+  const connectorUrl = `${siteUrl() ?? ""}/api/mcp`;
   const place = [business.city, business.region].filter(Boolean).join(", ");
   const streetLine = [business.address, place, business.postalCode].filter(Boolean).join(", ");
   const openWeekdays = [...new Set(business.hours.map((window) => window.weekday))];
@@ -110,6 +112,21 @@ export default async function BusinessPage(props: PageProps<"/b/[slug]">) {
             </dl>
           </section>
 
+          <section aria-labelledby="assistant-heading" className="rounded-xl border border-violet-200 bg-violet-50 p-4">
+            <h2 id="assistant-heading" className="text-base font-semibold text-violet-950">
+              Book with your AI assistant
+            </h2>
+            <p className="mt-2 text-stone-700">
+              Assistants that take MCP connectors, such as Claude, can book here for you. Add this connector once, with
+              no sign-in:
+            </p>
+            <p className="mt-2 rounded-md bg-white px-2 py-1.5 font-mono text-xs break-all text-stone-800">{connectorUrl}</p>
+            <p className="mt-2 text-stone-700">
+              Then ask: “Book me an appointment at {business.name}
+              {business.city ? ` in ${business.city}` : ""}.”
+            </p>
+          </section>
+
           {(streetLine || business.phone || business.email || business.website) && (
             <section aria-labelledby="contact-heading">
               <h2 id="contact-heading" className="text-base font-semibold">
@@ -145,7 +162,10 @@ export default async function BusinessPage(props: PageProps<"/b/[slug]">) {
       </div>
 
       <footer className="border-t border-stone-200 py-8 text-center text-xs text-stone-500">
-        Online booking by <Link href="/" className="underline underline-offset-2">Agent Storefront</Link>
+        Online booking by{" "}
+        <Link href="/" className="underline underline-offset-2">
+          {PRODUCT_NAME}
+        </Link>
       </footer>
     </main>
   );

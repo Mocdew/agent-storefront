@@ -4,11 +4,13 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { backend, refreshPublicPage, type BusinessRow } from "@/lib/backend-browser";
+import { PRODUCT_NAME } from "@/lib/product";
 import { AssistantStatsSection } from "./assistant-stats";
 import { BookingsList } from "./bookings-list";
 import { CalendarFeed } from "./calendar-feed";
 import { CreateBusiness } from "./create-business";
 import { HoursEditor } from "./hours-editor";
+import { Kit } from "./kit";
 import { ProfileEditor } from "./profile-editor";
 import { ServicesEditor } from "./services-editor";
 import { TimeOffEditor } from "./time-off-editor";
@@ -23,6 +25,7 @@ const SECTIONS = [
   { id: "bookings", label: "Bookings" },
   { id: "assistants", label: "AI assistants" },
   { id: "calendar", label: "Calendar" },
+  { id: "kit", label: "Your kit" },
   { id: "services", label: "Services" },
   { id: "hours", label: "Hours" },
   { id: "days-off", label: "Days off" },
@@ -71,7 +74,7 @@ export function Dashboard() {
       <header className="border-b border-stone-200 bg-white">
         <div className="mx-auto flex max-w-4xl items-center justify-between gap-4 px-5 py-3">
           <Link href="/" className="text-sm font-semibold tracking-wide text-teal-800 uppercase">
-            Agent Storefront
+            {PRODUCT_NAME}
           </Link>
           {load.status === "ready" && (
             <div className="flex items-center gap-3 text-sm">
@@ -188,6 +191,7 @@ function BusinessDashboard({ business, onChange }: { business: BusinessRow; onCh
       <BookingsList business={business} onChange={bookingsChanged} />
       <AssistantStatsSection business={business} version={bookingsVersion} />
       <CalendarFeed business={business} />
+      <Kit business={business} />
       <ServicesEditor businessId={business.id} />
       <HoursEditor businessId={business.id} />
       <TimeOffEditor business={business} />

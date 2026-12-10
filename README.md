@@ -15,6 +15,8 @@ Make an independent appointment business bookable by AI assistants in five minut
 - **A manage link for every booking.** The customer can see the booking and cancel it until it starts. The link is signed, so it can't be guessed.
 - **The owner's view of AI assistants.** Bookings made through an assistant carry an "AI assistant" badge with its name, and a 30-day summary shows which assistants checked times and booked. The bookings list updates itself every 10 seconds while the owner is on the page.
 - **A calendar feed** for Google Calendar, Apple Calendar or Outlook, behind a private signed link the owner can replace or turn off from the dashboard.
+- **An "Add to your assistant" kit** in the dashboard: the booking page link, the connector link customers add to their AI assistant, a QR code, and a printable shop-window sign (`/b/<slug>/sign`). Every booking page also explains how to book through an assistant.
+- **`/llms.txt`**, which explains the site, the MCP tools and the published businesses to AI assistants and reviewers.
 - **Rate limits** on `/api/mcp`, `/api/bookings` and `/api/manage/cancel`, per address and per assistant. A refused request gets 429 with `Retry-After` (or, for a tool call, an error result saying when to try again) and never reaches the database.
 
 ## Coming next

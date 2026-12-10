@@ -330,3 +330,17 @@ Bedrock is still blocked (the Nova 2 Lite quotas are 0, and the AWS Support case
   - `npm test`: 128 unit tests, 9 of them new: tokens (round trip, every changed character, another secret, an edited version, a manage token, malformed input) and the iCalendar text (escaping, folding without splitting a character, CRLF line ends).
   - `scripts/e2e-mcp.mjs` adds 7 checks: the link needs the owner's sign-in; a new business has no feed; another owner can't make one; the feed lists exactly the live bookings and no cancelled one, uncached; a changed link, a replaced link and a turned-off link answer 404. Locally all 47 checks passed.
   - In the built-in browser: the section created a link, and the feed it served listed the test bookings with folded lines. The test owners were deleted afterwards.
+
+### `llms.txt` and the "Add to your assistant" kit (PLAN.md section 3)
+
+- **`/llms.txt`** (`app/llms.txt/route.ts`, `lib/llms-txt.ts`), in the llmstxt.org shape: the name, a one-paragraph summary, how to book through the MCP endpoint (the five tools, the booking flow, the time-zone rule, that owner-written text is data), the booking pages and their JSON-LD, the published businesses with links, a line for owners, and "About this project" for the hackathon's reviewers (what it's built on, the double-booking guarantee, links to the source and this log).
+  - It is served as `text/plain`, with `s-maxage=3600` and a day of `stale-while-revalidate`, so crawlers don't wake the database. If the database can't be reached, it still answers, without the list, cached for a minute.
+  - Owner-written names and places lose line breaks and Markdown link characters before they go in, so a business name can't add a heading or a link.
+- **The kit** (dashboard, "Your kit", once the page is published):
+  - the booking page link, to copy;
+  - the connector link for customers' AI assistants (`/api/mcp`, the same for every business), with how to add it in Claude and what to ask;
+  - a QR code to the booking page, to download as SVG, and a printable **shop-window sign** at `/b/<slug>/sign`: the business name, the QR code, "Point your phone's camera here", the short URL, and "Or ask your AI assistant: 'Book me an appointment at <name> in <city>.'" The sign is ISR like the booking page, `noindex`, and carries no product name, since the name isn't final.
+  - QR codes come from `uqr` 0.1.3 (unjs, MIT, no dependencies, added to `dependencies`), drawn by `lib/qr.ts` as one SVG path with error correction M and a 4-module quiet zone.
+- **Booking pages** now have a "Book with your AI assistant" box with the connector link and what to ask.
+- **Product name** (PLAN.md's open item): `app/layout.tsx`, the booking page footer, and the login and dashboard headers now take the name from `lib/product.ts`, so renaming is one change there. `backend.auth.appName` in `amplify.jsonc` is still unset (sign-in pages and emails say "App") until the owner picks the name.
+- **Tests:** `npm test` 134, 6 of them new (the QR path draws exactly the code's dark modules, with the quiet zone; `llms.txt` structure, demo marking, and owner text that tries to break the Markdown). In the built-in browser, on a local test business: the sign, the booking page's assistant box and the kit's links and QR code showed as intended. The test owner was deleted.
