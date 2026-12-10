@@ -67,6 +67,13 @@ export const POLICIES = {
   calendarFeeds: { name: "calendar:feed", rates: [{ max: 20, perMs: MINUTE }, { max: 120, perMs: HOUR }] },
   /** The demo owner view's data that got past the edge cache, per client address. It polls every 10 seconds. */
   demoViews: { name: "demo:address", rates: [{ max: 60, perMs: MINUTE }, { max: 1000, perMs: HOUR }] },
+  /** Customer searches (/api/search), per client address. Each one may call Amazon Location, which costs money. */
+  searchesPerAddress: { name: "search:address", rates: [{ max: 15, perMs: MINUTE }, { max: 150, perMs: DAY }] },
+  /**
+   * Searches that use the map data, per server instance, whoever sends them: a cap on the Amazon Location bill.
+   * A search makes at most two calls (geocode $0.0005, search $0.0015), so 500 a day is at most $1 a day per instance.
+   */
+  searchesTotal: { name: "search:total", rates: [{ max: 500, perMs: DAY }] },
 } satisfies Record<string, Policy>;
 
 interface Bucket {
@@ -256,6 +263,16 @@ export function cancelChecks(address: string): Check[] {
 /** Fetches of one calendar feed, keyed by its business. */
 export function calendarChecks(businessId: string): Check[] {
   return [{ policy: POLICIES.calendarFeeds, key: businessId }];
+}
+
+/** GET /api/search, the customer search, per client address. */
+export function searchChecks(address: string): Check[] {
+  return [{ policy: POLICIES.searchesPerAddress, key: address }];
+}
+
+/** One search's use of the map data, counted for the whole instance. Past the cap, searches list our businesses only. */
+export function placesBudgetChecks(): Check[] {
+  return [{ policy: POLICIES.searchesTotal, key: "all" }];
 }
 
 export function demoChecks(address: string): Check[] {

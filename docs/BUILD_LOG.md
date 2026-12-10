@@ -580,3 +580,37 @@ Two items from PLAN.md that no week had asked for yet: the "should have" per-bus
 ### Still to do
 
 - **The picker in Claude itself:** only a real Claude conversation can show whether Claude renders it as the reference host does. That needs a connector on the owner's Claude account to a deployed site. The steps are in the README.
+
+## 2026-12-10: Day-one checks for "Search everything nearby, get booked" (PLAN.md section 15, step 0)
+
+Read-only checks, plus one Amazon Location search. Nothing was created.
+
+- **Account:** `aws freetier get-account-plan-state` shows the Free plan, active, **$116.92 of credit**, ending 2027-04-27. Region us-east-1. Signed in as root.
+- **Amazon Location Service works, and the data is good in Austin.** `aws geo-places search-text --query-text barber --bias-position -97.7431 30.2672 --max-results 5 --additional-features Contact` returned 5 barbers within 1 km. All 5 had a phone number, opening hours and the category "Barber". Location Service is on the Free plan's supported list.
+- **Amazon Connect is blocked on this account.** `aws connect list-instances` shows none. The service quotas look normal (2 instances, 10 phone numbers, 10 concurrent calls, `StartOutboundVoiceContact` 2 a second), but AWS's list of services for the new sign-up experience puts "Amazon Connect Customer" under *not supported*. Getting it means upgrading to the Paid plan, then **"Activate advanced AWS features"**. That can't be undone, and it removes any spend limit. Remaining credits carry over to the Paid plan. The Chime SDK is in the same not-supported list. End User Messaging (SMS) needs the Paid plan. Amazon Lex and Amazon Polly are on the Free plan list, but neither places phone calls on its own.
+  - Sources: https://docs.aws.amazon.com/accounts/latest/reference/supported-services-sign-up-new.html, https://docs.aws.amazon.com/accounts/latest/reference/activate-advanced-features.html, https://docs.aws.amazon.com/awsaccountbilling/latest/aboutv2/free-tier-plans.html
+  - Default outbound countries for a new us-east-1 Connect instance (if it's ever activated): US, Canada, Mexico, Puerto Rico, UK. Others need a support case. https://docs.aws.amazon.com/connect/latest/adminguide/country-code-allow-list.html
+- **How the app would reach Location and Connect.** `aws amplifygen3 integration connect` offers only `bedrock`, `custom`, `dsql` and `s3`. A `custom` integration passes environment variables but grants no AWS permissions, and it needs the environment's role permissions mode set to `full`. So:
+  - Location: an Amazon Location **API key** limited to `geo-places:SearchText`, `GetPlace` and `Geocode`, stored as a secret through a `custom` integration. No IAM change needed.
+  - Connect (only if activated): the environment needs its own IAM role (`aws amplifygen3 env edit --role-arn`) allowing `connect:StartOutboundVoiceContact` and `connect:GetContactAttributes` on the one instance.
+
+**Decision needed from the owner:** how to place calls (upgrade and activate advanced features, a non-AWS phone provider, or ship search and instant booking without calls for now).
+
+## 2026-12-10: Customer search and instant booking (PLAN.md section 15, steps 1–3)
+
+On branch `nearby-search`. Phone calls are left out until the calling decision is made.
+
+- **`/search` and a search box on the homepage.** What + where (a city or postcode). A "Use my location" button was tried and removed on the owner's request: the app's built-in browser blocks location, and without the map data it found nothing outside Austin. Agent Storefront businesses come first with their next 3 open times as buttons; other businesses nearby (Amazon Location) follow with Call, Directions and Website.
+- **`GET /api/search`** ([app/api/search/route.ts](../app/api/search/route.ts), logic in [lib/nearby-search.ts](../lib/nearby-search.ts)). It searches our businesses by point and by the typed city (businesses without coordinates still match), then the map data. A place that's one of ours (same phone number, or a similar name within 150 m) is listed once, as ours. Never cached. Rate limited: 15 a minute and 150 a day per address, and 500 map searches a day per instance (about $1 at most).
+- **Amazon Location** through an API key ([lib/server/places.ts](../lib/server/places.ts)): SearchText with phone numbers is $1.50 per 1,000, Geocode $0.50 (or $4.00 when stored). Without `PLACES_API_KEY` the search lists our businesses only.
+- **Owners' addresses go on the map.** `/api/owner/revalidate` (called after every dashboard save) geocodes the address when it changed, and records it in the new `businesses.geocoded_address` column (migration `20261210150000_add_geocoded_address`, which owners can't write).
+- **The booking page opens on a picked time:** `/b/<slug>?service=…&date=…&time=…`, read in the browser so the page stays static. The picks hold until the visitor changes something. A time that's gone shows a note.
+- `findBusinesses()` now also returns phone and coordinates, and when no service matches the search, lists the owner's first service first instead of the nearest miss (the search showed "Beard trim" for "barber").
+
+**Checked locally:**
+- `npm test`: 207 passed (21 new, for parsing, matching, distances and the search's merging).
+- `tsc` and `eslint`: clean.
+- `test:e2e:demo` and `test:e2e:mcp`: all passed. The test users were deleted.
+- In the browser, desktop and mobile: searched "barber" in Austin, tapped a time, the booking page opened on that service, day and time, a different time could be picked, and the practice booking went through.
+
+**Not checked yet:** the Amazon Location half. It needs `PLACES_API_KEY`, and creating that key waits for the owner's go-ahead.

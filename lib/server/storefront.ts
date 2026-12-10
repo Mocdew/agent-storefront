@@ -362,6 +362,10 @@ export interface BusinessMatch {
   timezone: string;
   bookingMode: "auto" | "approve";
   distanceKm: number | null;
+  /** For matching the business against map data (lib/nearby.ts). */
+  phone: string | null;
+  lat: number | null;
+  lng: number | null;
   /** Services matching the query first, at most five. */
   services: MatchedService[];
   /** A demo business (scripts/demo-seed.sql): bookings there are practice. */
@@ -403,6 +407,9 @@ interface MatchRow {
   timezone: string;
   booking_mode: "auto" | "approve";
   distance_km: number | null;
+  phone: string | null;
+  lat: number | null;
+  lng: number | null;
   is_demo: boolean;
   services: {
     id: string;
@@ -438,7 +445,7 @@ export async function findBusinesses(search: BusinessSearch): Promise<BusinessMa
      ),
      candidates as (
        select b.id, b.slug, b.name, b.category, b.description, b.city, b.region, b.country, b.timezone,
-              b.booking_mode, b.is_demo,
+              b.booking_mode, b.is_demo, b.phone, b.lat, b.lng,
               case when $5::float8 is null or b.lat is null or b.lng is null then null
                    else 2 * 6371 * asin(sqrt(
                           power(sin(radians(b.lat - $5::float8) / 2), 2) +
@@ -491,12 +498,16 @@ export async function findBusinesses(search: BusinessSearch): Promise<BusinessMa
          from candidates c
      )
      select bs.slug, bs.name, bs.category, bs.description, bs.city, bs.region, bs.country, bs.timezone,
-            bs.booking_mode, bs.distance_km, bs.is_demo,
+            bs.booking_mode, bs.distance_km, bs.is_demo, bs.phone, bs.lat, bs.lng,
             coalesce((select json_agg(json_build_object(
                         'id', ss.id, 'name', ss.name, 'description', ss.description,
                         'duration_min', ss.duration_min, 'price_cents', ss.price_cents,
                         'currency', ss.currency, 'score', ss.score)
-                        order by ss.score desc, ss.sort_order, ss.name)
+                        -- Matching services first, best first; the rest in the owner's order, so the
+                        -- first is the business's main service rather than a near miss.
+                        order by (ss.score >= $10::float8) desc,
+                                 case when ss.score >= $10::float8 then ss.score end desc nulls last,
+                                 ss.sort_order, ss.name)
                       from service_scores ss where ss.business_id = bs.id), '[]') as services
        from business_scores bs
       where (cardinality($1::text[]) = 0 or bs.score >= $10::float8)
@@ -529,6 +540,9 @@ export async function findBusinesses(search: BusinessSearch): Promise<BusinessMa
     timezone: row.timezone,
     bookingMode: row.booking_mode,
     distanceKm: row.distance_km == null ? null : Math.round(row.distance_km * 10) / 10,
+    phone: row.phone,
+    lat: row.lat,
+    lng: row.lng,
     services: row.services.slice(0, 5).map((service) => ({
       id: service.id,
       name: cleanText(service.name, 100) ?? "Service",

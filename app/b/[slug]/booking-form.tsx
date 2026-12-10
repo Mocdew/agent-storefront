@@ -8,6 +8,11 @@ import { formatDuration, formatPrice } from "@/lib/text";
 // The booking form on /b/[slug]. The page around it is prerendered, so
 // everything that depends on today's date (the day picker, open times) is
 // worked out in the browser, in the business's time zone, never the visitor's.
+//
+// A link from the customer search (/search) can pick the service, day and
+// time: /b/<slug>?service=<id>&date=YYYY-MM-DD&time=HH:mm. Those picks are
+// read in the browser too (reading them on the server would render every
+// visit), and they hold until the visitor changes anything.
 
 type LocalDate = string; // "YYYY-MM-DD"
 
@@ -56,7 +61,9 @@ export function BookingForm({
   bookingMode,
 }: BookingFormProps) {
   const today = useBusinessToday(timezone);
-  const [serviceId, setServiceId] = useState<string | null>(services.length === 1 ? services[0].id : null);
+  const search = useSyncExternalStore(noSubscription, () => window.location.search, () => "");
+  const [linkSettled, setLinkSettled] = useState(false);
+  const [pickedServiceId, setServiceId] = useState<string | null>(services.length === 1 ? services[0].id : null);
   const [chosenDate, setChosenDate] = useState<LocalDate | null>(null);
   const [weekOffset, setWeekOffset] = useState(0);
   const [selected, setSelected] = useState<Slot | null>(null);
@@ -69,14 +76,20 @@ export function BookingForm({
   // One id per attempt at a slot: a retry after a lost response can't book twice.
   const requestId = useRef<string | null>(null);
 
-  const service = services.find((item) => item.id === serviceId) ?? null;
   const lastDay = today ? shiftDate(today, horizonDays) : null;
+  const link = useMemo(
+    () => (linkSettled ? null : linkedPick(search, services, today, lastDay, openWeekdays)),
+    [linkSettled, search, services, today, lastDay, openWeekdays],
+  );
+  const serviceId = link?.serviceId ?? pickedServiceId;
+  const service = services.find((item) => item.id === serviceId) ?? null;
   const firstOpenDay = today
     ? (Array.from({ length: 7 }, (_, i) => shiftDate(today, i)).find(
         (day) => openWeekdays.includes(weekdayOf(day)) && day <= lastDay!,
       ) ?? null)
     : null;
-  const date = chosenDate ?? firstOpenDay;
+  const date = link?.date ?? chosenDate ?? firstOpenDay;
+  const shownWeekOffset = link?.date && today ? Math.floor(daysBetween(today, link.date) / 7) * 7 : weekOffset;
   const slotsKey = service && date ? `${service.id}/${date}/${refreshCount}` : null;
   const slotsState = slotsKey ? slotsByKey[slotsKey] : undefined;
 
@@ -98,6 +111,26 @@ export function BookingForm({
     [slotsState, taken, serviceId],
   );
   const labels = useMemo(() => slotLabels(visibleSlots, timezone), [visibleSlots, timezone]);
+  const linkedSlot = link?.start ? (visibleSlots.find((slot) => slot.start.slice(0, 16) === link.start) ?? null) : null;
+  const chosen = link ? linkedSlot : selected;
+  const linkedTimeGone = Boolean(link?.start && slotsState?.status === "ready" && !linkedSlot);
+
+  // Coming from a search with a time picked: show the details to fill in.
+  const detailsRef = useRef<HTMLFieldSetElement>(null);
+  const linkedStart = linkedSlot?.start ?? null;
+  useEffect(() => {
+    if (linkedStart) detailsRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+  }, [linkedStart]);
+
+  /** The visitor changed something: the link's picks become ordinary picks, which their change then overrides. */
+  function settleLink() {
+    if (!link) return;
+    setLinkSettled(true);
+    setServiceId(serviceId);
+    setChosenDate(date);
+    setWeekOffset(shownWeekOffset);
+    setSelected(chosen);
+  }
 
   function newAttempt() {
     requestId.current = null;
@@ -105,23 +138,27 @@ export function BookingForm({
   }
 
   function chooseService(id: string) {
+    settleLink();
     setServiceId(id);
     setSelected(null);
     newAttempt();
   }
 
   function chooseDate(day: LocalDate) {
+    settleLink();
     setChosenDate(day);
     setSelected(null);
     newAttempt();
   }
 
   function chooseSlot(slot: Slot) {
+    settleLink();
     setSelected(slot);
     newAttempt();
   }
 
   function chooseAlternative(slot: Slot) {
+    settleLink();
     const day = slot.start.slice(0, 10);
     if (today) setWeekOffset(Math.floor(daysBetween(today, day) / 7) * 7);
     setChosenDate(day);
@@ -129,6 +166,7 @@ export function BookingForm({
   }
 
   function startOver() {
+    settleLink();
     setSelected(null);
     setDetails((current) => ({ ...current, notes: "" }));
     setRefreshCount((count) => count + 1);
@@ -137,7 +175,9 @@ export function BookingForm({
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    const selected = chosen;
     if (!service || !selected || submitting) return;
+    settleLink();
     requestId.current ??= crypto.randomUUID();
     setSubmitting(true);
     setOutcome(null);
@@ -237,8 +277,13 @@ export function BookingForm({
     );
   }
 
-  const days = today ? Array.from({ length: 7 }, (_, i) => shiftDate(today, weekOffset + i)) : [];
-  const canGoLater = lastDay != null && today != null && shiftDate(today, weekOffset + 7) <= lastDay;
+  const days = today ? Array.from({ length: 7 }, (_, i) => shiftDate(today, shownWeekOffset + i)) : [];
+  const canGoLater = lastDay != null && today != null && shiftDate(today, shownWeekOffset + 7) <= lastDay;
+
+  function showWeek(offset: number) {
+    settleLink();
+    setWeekOffset(offset);
+  }
 
   return (
     <form onSubmit={submit} className="mt-6 space-y-6">
@@ -284,10 +329,10 @@ export function BookingForm({
           {today && (
             <div className="flex items-center gap-1">
               <span className="mr-2 text-sm whitespace-nowrap text-stone-600">{monthLabel(days[0])}</span>
-              <PagerButton label="Earlier days" disabled={weekOffset === 0} onClick={() => setWeekOffset((n) => n - 7)}>
+              <PagerButton label="Earlier days" disabled={shownWeekOffset === 0} onClick={() => showWeek(shownWeekOffset - 7)}>
                 ‹
               </PagerButton>
-              <PagerButton label="Later days" disabled={!canGoLater} onClick={() => setWeekOffset((n) => n + 7)}>
+              <PagerButton label="Later days" disabled={!canGoLater} onClick={() => showWeek(shownWeekOffset + 7)}>
                 ›
               </PagerButton>
             </div>
@@ -343,6 +388,11 @@ export function BookingForm({
             {dateLabel(date, "long")}, in {cityOf(timezone)} time.
           </p>
         )}
+        {linkedTimeGone && link?.start && (
+          <p className="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-950">
+            {timeLabel(link.start.slice(11, 16))} isn&apos;t free any more. Pick another time.
+          </p>
+        )}
         <div className="mt-4" aria-live="polite">
           {!service || !date ? (
             <p className="text-sm text-stone-500">Choose a service and a day first.</p>
@@ -375,7 +425,7 @@ export function BookingForm({
                             type="radio"
                             name="time"
                             value={slot.start}
-                            checked={selected?.start === slot.start}
+                            checked={chosen?.start === slot.start}
                             onChange={() => chooseSlot(slot)}
                             className="sr-only"
                           />
@@ -391,7 +441,7 @@ export function BookingForm({
         </div>
       </fieldset>
 
-      <fieldset className="rounded-xl border border-stone-200 bg-white p-5 sm:p-6" disabled={!service}>
+      <fieldset ref={detailsRef} className="rounded-xl border border-stone-200 bg-white p-5 sm:p-6" disabled={!service}>
         <legend className="sr-only">Your details</legend>
         <StepHeading step={4}>Your details</StepHeading>
         <div className="mt-4 grid gap-4 sm:grid-cols-2">
@@ -458,13 +508,13 @@ export function BookingForm({
 
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <p className="text-sm text-stone-600">
-          {service && selected
-            ? `${service.name}, ${dateLabel(selected.start.slice(0, 10), "short")} at ${labels.get(selected.start) ?? timeLabel(selected.start.slice(11, 16))}`
+          {service && chosen
+            ? `${service.name}, ${dateLabel(chosen.start.slice(0, 10), "short")} at ${labels.get(chosen.start) ?? timeLabel(chosen.start.slice(11, 16))}`
             : "Pick a service, a day and a time."}
         </p>
         <button
           type="submit"
-          disabled={!service || !selected || submitting}
+          disabled={!service || !chosen || submitting}
           className="rounded-lg bg-teal-800 px-6 py-3 font-semibold text-white hover:bg-teal-900 disabled:cursor-not-allowed disabled:opacity-50"
         >
           {submitting ? "Booking…" : bookingMode === "approve" ? "Request booking" : "Book now"}
@@ -524,6 +574,35 @@ async function loadSlots(url: string, signal: AbortSignal): Promise<SlotsState> 
 }
 
 const noSubscription = () => () => {};
+
+interface LinkedPick {
+  serviceId: string;
+  date: LocalDate | null;
+  /** "YYYY-MM-DDTHH:mm", the slot's start in the business's time. */
+  start: string | null;
+}
+
+/** The service, day and time a search result linked to, when they're still bookable. */
+function linkedPick(
+  search: string,
+  services: PublicService[],
+  today: LocalDate | null,
+  lastDay: LocalDate | null,
+  openWeekdays: number[],
+): LinkedPick | null {
+  if (!today || !search) return null;
+  const params = new URLSearchParams(search);
+  const serviceId = params.get("service");
+  if (!serviceId || !services.some((item) => item.id === serviceId)) return null;
+  const day = params.get("date");
+  const date =
+    day && /^\d{4}-\d{2}-\d{2}$/.test(day) && day >= today && (!lastDay || day <= lastDay) && openWeekdays.includes(weekdayOf(day))
+      ? day
+      : null;
+  const time = params.get("time");
+  const start = date && time && /^\d{2}:\d{2}$/.test(time) ? `${date}T${time}` : null;
+  return { serviceId, date, start };
+}
 
 /** Today's date where the business is; null while prerendering. */
 function useBusinessToday(timeZone: string): LocalDate | null {

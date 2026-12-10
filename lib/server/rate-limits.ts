@@ -6,6 +6,8 @@ import {
   cancelChecks,
   demoChecks,
   clientAddress,
+  placesBudgetChecks,
+  searchChecks,
   mcpRequestChecks,
   RateLimiter,
   toolCallChecks,
@@ -109,4 +111,17 @@ export function limitCalendarFeed(request: Request, businessId: string): Verdict
 export function limitDemoView(request: Request): Verdict {
   const client = clientOf(request);
   return limit(client, demoChecks(client.address));
+}
+
+/** A customer search. */
+export function limitSearch(request: Request): Verdict {
+  const client = clientOf(request);
+  return limit(client, searchChecks(client.address));
+}
+
+/** Whether this search may use the map data today (the instance's daily cap). The bypass token doesn't skip it. */
+export function takePlacesBudget(): boolean {
+  const verdict = limiter.take(placesBudgetChecks());
+  if (!verdict.ok) warn(verdict);
+  return verdict.ok;
 }
