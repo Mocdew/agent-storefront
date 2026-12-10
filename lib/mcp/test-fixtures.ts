@@ -56,6 +56,9 @@ export const MATCH: BusinessMatch = {
   timezone: ZONE,
   bookingMode: "auto",
   distanceKm: null,
+  phone: null,
+  lat: null,
+  lng: null,
   services: [
     { ...BUSINESS.services[0], matchesQuery: true },
     { ...BUSINESS.services[1], matchesQuery: false },

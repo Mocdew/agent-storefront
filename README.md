@@ -126,6 +126,10 @@ Set these in each environment, then redeploy: variables take effect on the next 
   ```bash
   openssl rand -hex 32 | aws amplifygen3 var set RATE_LIMIT_BYPASS_TOKEN --secret -e preview
   ```
+- `PLACES_API_KEY`: an Amazon Location Service API key for the customer search (`/search`). With it, the search also lists other businesses nearby, and owners' addresses are put on the map when they save them. Without it, the search lists Agent Storefront businesses only, matched by city. Limit the key to the three actions the app uses; [lib/server/places.ts](lib/server/places.ts) has the command. Set `PLACES_ENABLED=false` to stop using it without removing it. Each instance makes at most 500 searches a day with it (about $1 at most).
+  ```bash
+  aws amplifygen3 var set PLACES_API_KEY --secret -e preview
+  ```
 
 ## Keep-alive
 
