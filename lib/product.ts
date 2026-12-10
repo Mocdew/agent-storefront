@@ -9,4 +9,4 @@ export const PRODUCT_NAME = "Agent Storefront";
 export const MCP_SERVER_NAME = slugify(PRODUCT_NAME);
 
 /** Bump when the MCP tools change in a way clients might notice. */
-export const MCP_SERVER_VERSION = "0.2.0";
+export const MCP_SERVER_VERSION = "0.3.0";
