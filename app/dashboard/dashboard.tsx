@@ -6,6 +6,7 @@ import { useCallback, useEffect, useState } from "react";
 import { backend, refreshPublicPage, type BusinessRow } from "@/lib/backend-browser";
 import { AssistantStatsSection } from "./assistant-stats";
 import { BookingsList } from "./bookings-list";
+import { CalendarFeed } from "./calendar-feed";
 import { CreateBusiness } from "./create-business";
 import { HoursEditor } from "./hours-editor";
 import { ProfileEditor } from "./profile-editor";
@@ -21,6 +22,7 @@ type Load =
 const SECTIONS = [
   { id: "bookings", label: "Bookings" },
   { id: "assistants", label: "AI assistants" },
+  { id: "calendar", label: "Calendar" },
   { id: "services", label: "Services" },
   { id: "hours", label: "Hours" },
   { id: "days-off", label: "Days off" },
@@ -185,6 +187,7 @@ function BusinessDashboard({ business, onChange }: { business: BusinessRow; onCh
 
       <BookingsList business={business} onChange={bookingsChanged} />
       <AssistantStatsSection business={business} version={bookingsVersion} />
+      <CalendarFeed business={business} />
       <ServicesEditor businessId={business.id} />
       <HoursEditor businessId={business.id} />
       <TimeOffEditor business={business} />

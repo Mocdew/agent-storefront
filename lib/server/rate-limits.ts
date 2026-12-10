@@ -2,6 +2,7 @@ import "server-only";
 import {
   bookingChecks,
   bypassMatches,
+  calendarChecks,
   cancelChecks,
   clientAddress,
   mcpRequestChecks,
@@ -97,4 +98,9 @@ export function limitBooking(request: Request): Verdict {
 export function limitCancel(request: Request): Verdict {
   const client = clientOf(request);
   return limit(client, cancelChecks(client.address));
+}
+
+export function limitCalendarFeed(request: Request): Verdict {
+  const client = clientOf(request);
+  return limit(client, calendarChecks(client.address));
 }

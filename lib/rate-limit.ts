@@ -56,6 +56,8 @@ export const POLICIES = {
   /** Cancellations, from a manage link or an assistant, per client address. */
   cancelsPerAddress: { name: "cancels:address", rates: [{ max: 10, perMs: 10 * MINUTE }, { max: 30, perMs: DAY }] },
   cancelsPerAssistant: { name: "cancels:assistant", rates: [{ max: 60, perMs: 10 * MINUTE }] },
+  /** Calendar feed fetches with a valid link, per client address. Calendar apps check every hour or so. */
+  calendarFeeds: { name: "calendar:address", rates: [{ max: 30, perMs: MINUTE }, { max: 300, perMs: HOUR }] },
 } satisfies Record<string, Policy>;
 
 interface Bucket {
@@ -238,6 +240,10 @@ export function bookingChecks(address: string): Check[] {
 /** POST /api/manage/cancel, the manage page's button. */
 export function cancelChecks(address: string): Check[] {
   return [{ policy: POLICIES.cancelsPerAddress, key: address }];
+}
+
+export function calendarChecks(address: string): Check[] {
+  return [{ policy: POLICIES.calendarFeeds, key: address }];
 }
 
 /** 42 -> "42 seconds", 300 -> "5 minutes", 7200 -> "2 hours". */

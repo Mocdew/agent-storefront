@@ -120,6 +120,8 @@ export type Database = {
           address: string | null
           booking_mode: string
           buffer_min: number
+          calendar_feed_on: boolean
+          calendar_feed_version: number
           category: string
           city: string | null
           country: string | null
@@ -146,6 +148,8 @@ export type Database = {
           address?: string | null
           booking_mode?: string
           buffer_min?: number
+          calendar_feed_on?: boolean
+          calendar_feed_version?: number
           category: string
           city?: string | null
           country?: string | null
@@ -172,6 +176,8 @@ export type Database = {
           address?: string | null
           booking_mode?: string
           buffer_min?: number
+          calendar_feed_on?: boolean
+          calendar_feed_version?: number
           category?: string
           city?: string | null
           country?: string | null

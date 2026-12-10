@@ -13,6 +13,8 @@ Make an independent appointment business bookable by AI assistants in five minut
 - **No double bookings.** A Postgres exclusion constraint refuses overlapping bookings, and `book_slot()` re-checks every rule when a booking is made. Ten simultaneous requests for one slot give exactly one booking.
 - **An MCP endpoint for AI assistants** at `/api/mcp`. Assistants such as Claude can find a business, check open times, book an appointment and cancel one, using five tools: `find_businesses`, `get_business`, `check_availability`, `book_appointment` and `cancel_appointment`. A retried booking never books twice. Every call is logged with the assistant's name. The endpoint is stateless Streamable HTTP and serves both the 2026-07-28 MCP protocol and older clients. It is on in production.
 - **A manage link for every booking.** The customer can see the booking and cancel it until it starts. The link is signed, so it can't be guessed.
+- **The owner's view of AI assistants.** Bookings made through an assistant carry an "AI assistant" badge with its name, and a 30-day summary shows which assistants checked times and booked. The bookings list updates itself every 10 seconds while the owner is on the page.
+- **A calendar feed** for Google Calendar, Apple Calendar or Outlook, behind a private signed link the owner can replace or turn off from the dashboard.
 - **Rate limits** on `/api/mcp`, `/api/bookings` and `/api/manage/cancel`, per address and per assistant. A refused request gets 429 with `Retry-After` (or, for a tool call, an error result saying when to try again) and never reaches the database.
 
 ## Coming next
@@ -92,7 +94,7 @@ Set these in each environment, then redeploy: variables take effect on the next 
   ```bash
   aws amplifygen3 var set AGENT_API_ENABLED true -e preview
   ```
-- `MANAGE_LINK_SECRET`: signs the manage links, and must be 32 characters or more. Without it, bookings come without a manage link. Changing it retires every link already sent.
+- `MANAGE_LINK_SECRET`: signs the manage links and the calendar feed links, and must be 32 characters or more. Without it, bookings come without a manage link and owners can't make a calendar link. Changing it retires every link already sent.
   ```bash
   openssl rand -hex 32 | aws amplifygen3 var set MANAGE_LINK_SECRET --secret -e preview
   ```

@@ -419,6 +419,65 @@ try {
     `${strangerStats.data?.length ?? strangerStats.error?.code} rows, anon ${anonStats.error?.code ?? "read"}`,
   );
 
+  // ---- The owner's calendar feed: a signed link, replaced or turned off from the dashboard.
+  const feedAction = async (client, action) => {
+    const session = client ? (await client.auth.getSession()).data.session : null;
+    const response = await http("POST", "/api/owner/calendar", {
+      body: { businessId: business.id, action },
+      headers: session ? { authorization: `Bearer ${session.access_token}` } : {},
+    });
+    return { status: response.status, json: response.json };
+  };
+  const fetchFeed = async (url) => {
+    const response = await fetch(url, { headers: BYPASS_HEADERS });
+    return { status: response.status, type: response.headers.get("content-type"), cache: response.headers.get("cache-control"), text: await response.text() };
+  };
+  check("the calendar link needs the owner's sign-in", (await feedAction(null, "show")).status === 401);
+  const feedOff = await feedAction(owner, "show");
+  check("a new business has no calendar feed", feedOff.status === 200 && feedOff.json?.on === false && feedOff.json?.url === null, JSON.stringify(feedOff.json));
+  const strangerFeed = await feedAction(stranger, "new");
+  check("another owner can't make a calendar link for the business", strangerFeed.status === 404, `status ${strangerFeed.status}`);
+  const firstFeed = await feedAction(owner, "new");
+  const firstUrl = firstFeed.json?.url ?? "";
+  check("the owner gets a calendar link", firstFeed.status === 200 && /\/calendar\/[A-Za-z0-9_-]{48}\.ics$/.test(firstUrl), `status ${firstFeed.status}`);
+  const liveBookings = must(
+    await owner
+      .from("bookings")
+      .select("id")
+      .eq("business_id", business.id)
+      .in("status", ["pending", "confirmed"]),
+    "owner reads live bookings",
+  );
+  const cancelledBookings = must(
+    await owner.from("bookings").select("id").eq("business_id", business.id).eq("status", "cancelled"),
+    "owner reads cancelled bookings",
+  );
+  const feedFile = await fetchFeed(firstUrl);
+  const uids = [...feedFile.text.matchAll(/^UID:([0-9a-f-]{36})@/gm)].map((match) => match[1]);
+  check(
+    "the feed is iCalendar with every live booking and no cancelled one, and isn't cached",
+    feedFile.status === 200 &&
+      feedFile.type?.startsWith("text/calendar") &&
+      feedFile.cache?.includes("no-store") &&
+      feedFile.text.startsWith("BEGIN:VCALENDAR\r\n") &&
+      uids.length === liveBookings.length &&
+      liveBookings.every((booking) => uids.includes(booking.id)) &&
+      !cancelledBookings.some((booking) => uids.includes(booking.id)),
+    `status ${feedFile.status}, ${uids.length} events for ${liveBookings.length} live bookings`,
+  );
+  const tamperedFeed = firstUrl.replace(/(.)\.ics$/, (_, last) => `${last === "A" ? "B" : "A"}.ics`);
+  check("a changed calendar link is not found", (await fetchFeed(tamperedFeed)).status === 404);
+  const secondFeed = await feedAction(owner, "new");
+  check(
+    "a new calendar link replaces the old one",
+    secondFeed.json?.url !== firstUrl && (await fetchFeed(firstUrl)).status === 404 && (await fetchFeed(secondFeed.json.url)).status === 200,
+  );
+  const feedTurnedOff = await feedAction(owner, "off");
+  check(
+    "turning the feed off stops the link",
+    feedTurnedOff.status === 200 && feedTurnedOff.json?.on === false && (await fetchFeed(secondFeed.json.url)).status === 404,
+  );
+
   // ---- HTTP around the endpoint.
   const get = await http("GET", "/api/mcp", { headers: { accept: "text/event-stream" } });
   check("GET /api/mcp answers 405: no standalone event stream", get.status === 405, `status ${get.status}`);
