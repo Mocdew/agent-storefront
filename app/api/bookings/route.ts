@@ -1,10 +1,14 @@
 import { z } from "zod";
+import { waitText } from "@/lib/rate-limit";
 import { manageUrl } from "@/lib/server/manage-link";
+import { limitBooking } from "@/lib/server/rate-limits";
 import { createBooking, type BookingError } from "@/lib/server/storefront";
 import { SLUG_PATTERN } from "@/lib/text";
 
 // POST /api/bookings: the web booking form's endpoint. The MCP endpoint
-// (week 2) calls createBooking() too, with source "agent".
+// (week 2) calls createBooking() too, with source "agent". Booking attempts
+// are rate limited per client address, before the body is read
+// (lib/rate-limit.ts), so a flood never reaches the database.
 
 const NO_STORE = { "Cache-Control": "no-store" };
 
@@ -32,6 +36,19 @@ const STATUS: Record<BookingError, number> = {
 };
 
 export async function POST(request: Request) {
+  const verdict = limitBooking(request);
+  if (!verdict.ok) {
+    return Response.json(
+      {
+        ok: false,
+        error: "rate_limited",
+        message: `Too many booking attempts from your connection. Wait ${waitText(verdict.retryAfterSec)}, then try again.`,
+        retryAfter: verdict.retryAfterSec,
+      },
+      { status: 429, headers: { ...NO_STORE, "Retry-After": String(verdict.retryAfterSec) } },
+    );
+  }
+
   let body: unknown;
   try {
     body = await request.json();

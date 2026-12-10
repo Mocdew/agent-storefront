@@ -13,6 +13,7 @@ Make an independent appointment business bookable by AI assistants in five minut
 - **No double bookings.** A Postgres exclusion constraint refuses overlapping bookings, and `book_slot()` re-checks every rule when a booking is made. Ten simultaneous requests for one slot give exactly one booking.
 - **An MCP endpoint for AI assistants** at `/api/mcp`. Assistants such as Claude can find a business, check open times, book an appointment and cancel one, using five tools: `find_businesses`, `get_business`, `check_availability`, `book_appointment` and `cancel_appointment`. A retried booking never books twice. Every call is logged with the assistant's name. The endpoint is stateless Streamable HTTP and serves both the 2026-07-28 MCP protocol and older clients. It is on in production.
 - **A manage link for every booking.** The customer can see the booking and cancel it until it starts. The link is signed, so it can't be guessed.
+- **Rate limits** on `/api/mcp`, `/api/bookings` and `/api/manage/cancel`, per address and per assistant. A refused request gets 429 with `Retry-After` (or, for a tool call, an error result saying when to try again) and never reaches the database.
 
 ## Coming next
 
@@ -44,7 +45,7 @@ aws amplifygen3 local run
 npm test
 ```
 
-runs the unit tests: the availability engine (daylight-saving changeovers included), the five MCP tools, the MCP server in both protocol versions, and the manage links.
+runs the unit tests: the availability engine (daylight-saving changeovers included), the five MCP tools, the MCP server in both protocol versions, the manage links and the rate limits.
 
 With `aws amplifygen3 local run` up, the end-to-end check runs the whole booking flow against the local stack: publishing, the JSON-LD, 10 simultaneous bookings of one slot, the booking rules, row level security and daylight-saving parity with the database. It signs up two `@example.com` test owners and prints the commands to delete them.
 
@@ -60,7 +61,15 @@ AMPLIFY_BACKEND_URL=http://localhost:3001 AMPLIFY_BACKEND_PUBLISHABLE_KEY=hpk_v1
 SITE_URL=http://localhost:3000 E2E_PASSWORD="$(openssl rand -base64 18)" npm run test:e2e:mcp
 ```
 
-To run either one against a preview deployment, take `AMPLIFY_BACKEND_URL` and `AMPLIFY_BACKEND_PUBLISHABLE_KEY` from `aws amplifygen3 deployment get -e preview --output json` and set `SITE_URL` to the preview URL. Never run them against production. `scripts/edge-cache-check.mjs` measures, on a deployment, how long cached open times and booking pages stay stale.
+Both send `x-rate-limit-bypass` with `RATE_LIMIT_BYPASS_TOKEN` from the environment, when it is set, so they aren't refused part way through (see Settings below). Without it they print a warning.
+
+A third check, `npm run test:e2e:limits`, sends requests until each limit answers 429, and checks the refusal, a wrong bypass token and, on a deployment, forged address headers. It needs only `SITE_URL`, makes no test user, and saves nothing. Locally each run uses a made-up address of its own, so it can run any time.
+
+```bash
+SITE_URL=http://localhost:3000 npm run test:e2e:limits
+```
+
+To run any of them against a preview deployment, take `AMPLIFY_BACKEND_URL` and `AMPLIFY_BACKEND_PUBLISHABLE_KEY` from `aws amplifygen3 deployment get -e preview --output json` and set `SITE_URL` to the preview URL. Never run them against production. `scripts/edge-cache-check.mjs` measures, on a deployment, how long cached open times and booking pages stay stale.
 
 To try the endpoint by hand, use [MCP Inspector](https://github.com/modelcontextprotocol/inspector):
 
@@ -75,9 +84,9 @@ aws amplifygen3 deploy                 # preview
 aws amplifygen3 deploy -e production   # production
 ```
 
-## Settings for the MCP endpoint
+## Settings
 
-Set both in each environment, then redeploy: variables take effect on the next deployment. Locally, put them in `.env.local`.
+Set these in each environment, then redeploy: variables take effect on the next deployment. Locally, put them in `.env.local`.
 
 - `AGENT_API_ENABLED`: `/api/mcp` serves only while this is `true`. To turn the endpoint off, set it to `false` and redeploy.
   ```bash
@@ -86,6 +95,10 @@ Set both in each environment, then redeploy: variables take effect on the next d
 - `MANAGE_LINK_SECRET`: signs the manage links, and must be 32 characters or more. Without it, bookings come without a manage link. Changing it retires every link already sent.
   ```bash
   openssl rand -hex 32 | aws amplifygen3 var set MANAGE_LINK_SECRET --secret -e preview
+  ```
+- `RATE_LIMIT_BYPASS_TOKEN` (local and preview only, **never production**): a request with this value in the `x-rate-limit-bypass` header skips the rate limits, so the end-to-end checks can run. It must be 32 characters or more; without it, nothing skips them.
+  ```bash
+  openssl rand -hex 32 | aws amplifygen3 var set RATE_LIMIT_BYPASS_TOKEN --secret -e preview
   ```
 
 ## Keep-alive

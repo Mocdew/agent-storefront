@@ -1,6 +1,8 @@
 import { PRODUCT_NAME } from "@/lib/product";
+import { waitText, type Verdict } from "@/lib/rate-limit";
 
-// HTTP around the MCP handler: the AGENT_API_ENABLED switch and CORS.
+// HTTP around the MCP handler: the AGENT_API_ENABLED switch, the per-address
+// rate limit (lib/rate-limit.ts) and CORS.
 //
 // AGENT_API_ENABLED (PLAN.md section 8) must be "true" for /api/mcp to serve;
 // anything else, or unset, turns it off. Off by default on purpose: an
@@ -18,7 +20,7 @@ export function agentApiEnabled(value: string | undefined): boolean {
 
 const CORS_HEADERS: Record<string, string> = {
   "Access-Control-Allow-Origin": "*",
-  "Access-Control-Expose-Headers": "Mcp-Session-Id, Mcp-Protocol-Version",
+  "Access-Control-Expose-Headers": "Mcp-Session-Id, Mcp-Protocol-Version, Retry-After",
 };
 
 function withHeaders(response: Response, headers: Record<string, string>): Response {
@@ -43,9 +45,29 @@ function turnedOff(): Response {
   );
 }
 
+/** HTTP 429 before the MCP handler runs: no JSON-RPC id, since the body isn't read. */
+function tooManyRequests(retryAfterSec: number): Response {
+  return Response.json(
+    {
+      jsonrpc: "2.0",
+      id: null,
+      error: {
+        code: -32000,
+        message: `Too many requests from this address. Wait ${waitText(retryAfterSec)}, then try again.`,
+      },
+    },
+    { status: 429, headers: { "Retry-After": String(retryAfterSec) } },
+  );
+}
+
+/**
+ * `limit` decides each request before the MCP handler sees it (the client
+ * address's request count); a refusal costs no database work.
+ */
 export function serveAgentApi(
   handler: (request: Request) => Promise<Response>,
   isEnabled: () => boolean,
+  limit: (request: Request) => Verdict = () => ({ ok: true }),
 ): (request: Request) => Promise<Response> {
   return async function agentApi(request: Request): Promise<Response> {
     if (request.method === "OPTIONS") {
@@ -61,7 +83,13 @@ export function serveAgentApi(
         },
       });
     }
-    const response = isEnabled() ? await handler(request) : turnedOff();
+    let response: Response;
+    if (!isEnabled()) {
+      response = turnedOff();
+    } else {
+      const verdict = limit(request);
+      response = verdict.ok ? await handler(request) : tooManyRequests(verdict.retryAfterSec);
+    }
     return withHeaders(response, { ...CORS_HEADERS, "Cache-Control": "no-store" });
   };
 }

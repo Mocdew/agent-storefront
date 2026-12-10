@@ -4,6 +4,7 @@ import type { CallToolResult, ToolAnnotations } from "@modelcontextprotocol/serv
 import { addDays, localToday, type LocalDate, type Slot } from "@/lib/availability";
 import { categoryLabel } from "@/lib/categories";
 import { sameContact } from "@/lib/contact";
+import { waitText } from "@/lib/rate-limit";
 import { formatClock, formatDuration, formatPrice, SLUG_PATTERN, WEEKDAYS } from "@/lib/text";
 import type { CancelResult, CustomerBooking } from "@/lib/server/customer-bookings";
 import type {
@@ -944,3 +945,29 @@ export const cancelAppointment = defineTool({
 });
 
 export const TOOLS: McpTool[] = [findBusinesses, getBusiness, checkAvailability, bookAppointment, cancelAppointment];
+
+// ---- Rate limited ------------------------------------------------------------------
+
+/**
+ * The answer when the rate limit (lib/rate-limit.ts) refuses a call before
+ * the tool runs. For a booking it offers the business's own booking page:
+ * the customer's browser is counted apart from the assistant.
+ */
+export function rateLimited(
+  tool: string,
+  retryAfterSec: number,
+  args: unknown,
+  deps: Pick<ToolDeps, "bookingPageUrl">,
+): CallToolResult {
+  const wait = waitText(retryAfterSec);
+  const message =
+    tool === "book_appointment"
+      ? "Too many booking attempts from this assistant or address just now. Nothing was booked."
+      : tool === "cancel_appointment"
+        ? "Too many cancellation attempts from this assistant or address just now. Nothing was cancelled."
+        : "Too many requests from this assistant or address just now.";
+  const slug = slugOf(args);
+  const page = tool === "book_appointment" && slug ? deps.bookingPageUrl(slug) : null;
+  const nextStep = `Wait ${wait}, then call ${tool} again.${page ? ` Or give the user the business's booking page: ${page}` : ""}`;
+  return failure("rate_limited", message, nextStep, { retry_after_seconds: retryAfterSec });
+}

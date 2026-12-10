@@ -7,7 +7,7 @@
 //
 //   AMPLIFY_BACKEND_URL=http://localhost:3001 AMPLIFY_BACKEND_PUBLISHABLE_KEY=hpk_v1.local \
 //   SITE_URL=http://localhost:3000 E2E_PASSWORD="$(openssl rand -base64 18)" \
-//   node scripts/e2e-booking.mjs
+//   RATE_LIMIT_BYPASS_TOKEN=<the environment's token> node scripts/e2e-booking.mjs
 //
 // It deletes the businesses it creates (their services, hours and bookings go
 // with them) and prints each test owner as "test user: <email>". Delete those
@@ -28,6 +28,10 @@ if (!SITE || !PASSWORD || !BACKEND || !process.env.AMPLIFY_BACKEND_PUBLISHABLE_K
 const LOCAL = ["localhost", "127.0.0.1"].includes(new URL(BACKEND).hostname);
 const RUN = Date.now().toString(36);
 const ZONE = "America/New_York";
+// The run books about 200 times from one address, far past the booking rate
+// limit, so it sends the environment's bypass token (never set on production).
+const BYPASS = process.env.RATE_LIMIT_BYPASS_TOKEN;
+if (!BYPASS) console.warn("RATE_LIMIT_BYPASS_TOKEN is not set: the rate limit will refuse most bookings in this run.");
 
 let failures = 0;
 function check(name, ok, detail = "") {
@@ -46,6 +50,7 @@ async function http(method, path, { body, token } = {}) {
   const headers = {};
   if (body) headers["content-type"] = "application/json";
   if (token) headers.authorization = `Bearer ${token}`;
+  if (BYPASS) headers["x-rate-limit-bypass"] = BYPASS;
   const response = await fetch(`${SITE}${path}`, {
     method,
     headers,

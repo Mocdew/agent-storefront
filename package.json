@@ -9,7 +9,8 @@
     "lint": "eslint",
     "test": "vitest run",
     "test:e2e": "node scripts/e2e-booking.mjs",
-    "test:e2e:mcp": "node scripts/e2e-mcp.mjs"
+    "test:e2e:mcp": "node scripts/e2e-mcp.mjs",
+    "test:e2e:limits": "node scripts/e2e-rate-limits.mjs"
   },
   "dependencies": {
     "@aws-amplifygen3/auth-js": "^1.0.0",

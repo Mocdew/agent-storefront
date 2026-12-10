@@ -245,3 +245,43 @@ Every Amplify step below followed the `aws-amplify` skill's references: `core-va
 - `app/layout.tsx` and the booking page's footer still hard-code the product name. New code uses `lib/product.ts`.
 - Businesses have no map location yet, so `near` searches find nothing until the dashboard asks for one.
 - Manage links don't expire. Rotating `MANAGE_LINK_SECRET` retires them all. There's no rescheduling: assistants are told to book the new time, then cancel the old one.
+
+## 2026-12-10: Week 3, without Bedrock
+
+Bedrock is still blocked (the Nova 2 Lite quotas are 0, and the AWS Support case is open), so this part of week 3 is the work that doesn't need it. AI onboarding and the `/try` assistant wait. Every Amplify step followed the `aws-amplify` skill's references; Next.js code followed `node_modules/next/dist/docs/`.
+
+### Rate limits (PLAN.md section 8)
+
+**Where the counts live.** The Basic plan has no firewall (WAF), and every database wake-up costs BCU-hours, so the limits count in memory, per server instance (`lib/rate-limit.ts`, `lib/server/rate-limits.ts`). A refused request never touches the database and the limiter costs no BCU.
+- The catch: each instance counts on its own and starts empty, so a burst spread over several instances gets several times the limit. That is accepted for now. Two limits in the database stay exact whatever the instance: no overlapping bookings (the exclusion constraint), and at most 3 live bookings per contact and business a day (`book_slot()`). `AGENT_API_ENABLED` stays the stop for a real flood.
+- Considered and left out: a per-address count in Postgres (exact, but every request would wake the database, which is what a flood would then cost) and a per-business daily cap in `book_slot()`.
+- Each limit is a token bucket (`max` at once, refilled at `max / period`). Checks are all-or-nothing: a request refused by one count uses up none of the others. The map holds at most 20,000 buckets and drops the least recently used.
+
+**The limits**
+
+| Count | Per address | Per assistant |
+|-|-|-|
+| Every `/api/mcp` request but CORS preflights | 120 a minute, 2,000 an hour | |
+| MCP tool calls | 60 a minute, 600 an hour | 300 a minute |
+| Booking attempts (`/api/bookings` and `book_appointment`) | 10 per 10 minutes, 30 a day | 60 per 10 minutes |
+| Cancellations (`/api/manage/cancel` and `cancel_appointment`) | 10 per 10 minutes, 30 a day | 60 per 10 minutes |
+
+- The web pages and the MCP tools share one booking count and one cancellation count per address, so switching between them doesn't double the allowance.
+- The assistant is the name it sends (`clientInfo`, or the User-Agent for 2025-era clients). An assistant that sends no name counts as `unnamed`.
+- One caveat to watch: hosted assistants (Claude.ai, for one) call from a few shared addresses, so many people booking through the same assistant share its address's count. At hackathon scale that is far off; if it comes near, the per-address limits for tool calls need to rise or key on more than the address.
+
+**What a refusal looks like**
+- `/api/mcp`: HTTP 429 with `Retry-After` and a JSON-RPC error ("Too many requests from this address. Wait 1 second, then try again."), with CORS headers so a browser client can read it. `Retry-After` is now in `Access-Control-Expose-Headers`.
+- A tool call over its limit isn't run and isn't logged: it returns an `isError` result, `rate_limited`, with `retry_after_seconds` and a next step ("Wait 4 minutes, then call book_appointment again."). For a booking it also gives the business's booking page.
+- `/api/bookings`: 429 JSON (`error: "rate_limited"`, a message, `retryAfter`), which the booking form already shows as is.
+- `/api/manage/cancel`: 429 in plain words, since that form works without JavaScript.
+- Turned off (`AGENT_API_ENABLED` not `true`), `/api/mcp` answers 503 without counting.
+
+**The client's address.** `CloudFront-Viewer-Address` (port stripped) when present, else the rightmost `X-Forwarded-For` entry, the one the last proxy added. IPv6 addresses count by their /64, and IPv4-mapped IPv6 as IPv4. Which header Amplify Hosting actually sets wasn't documented, so each instance logs once which one it used, without the address (`rate limits: client address from ...`), and the end-to-end check on preview sends forged headers to see they don't get round the limit.
+
+**Bypass for tests.** `RATE_LIMIT_BYPASS_TOKEN` (a secret, 32 characters or more) lets a request skip the limits with the `x-rate-limit-bypass` header, compared by SHA-256 in constant time. It is set in `.env.local` and on preview only, never on production. `scripts/e2e-booking.mjs` and `scripts/e2e-mcp.mjs` send it when it is in their environment.
+
+**Tests**
+- `npm test`: 109 unit tests, 23 of them new: buckets, refill and `Retry-After`, several rates at once, all-or-nothing, eviction, a clock that steps back, address parsing (forged headers, IPv6 /64, IPv4-mapped), the bypass check, each endpoint's checks, and a refused tool call that neither runs nor logs, in both protocols.
+- `scripts/e2e-rate-limits.mjs` (`npm run test:e2e:limits`) sends requests until each limit answers 429 and checks the refusal. It needs no test user and saves nothing. Locally the dev server takes `X-Forwarded-For` from the client, so each run uses a made-up documentation address of its own (198.51.100.0/24); on a deployment it uses the real one and also sends forged headers. Locally all 11 checks passed.
+- With the bypass token, `scripts/e2e-booking.mjs` passed 33 of 33 and `scripts/e2e-mcp.mjs` 38 of 38 locally.

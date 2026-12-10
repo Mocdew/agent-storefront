@@ -144,6 +144,7 @@ export function fakeDeps(overrides: Partial<McpEndpointDeps> = {}): McpEndpointD
     bookingPageUrl: (slug: string) => `https://book.example/b/${slug}`,
     manageUrl: (bookingId: string) => `https://book.example/manage/token-${bookingId.slice(0, 8)}`,
     logEvent: vi.fn(async () => {}),
+    limitToolCall: vi.fn(() => ({ ok: true as const })),
     now: () => NOW,
     ...overrides,
   };

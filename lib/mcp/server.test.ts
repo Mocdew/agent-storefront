@@ -119,6 +119,34 @@ describe.each<Mode>(["legacy", "auto"])("the MCP endpoint (%s protocol)", (mode)
     );
   });
 
+  it("refuses a rate-limited call before it runs, without logging it", async () => {
+    const deps = fakeDeps({ limitToolCall: vi.fn(() => ({ ok: false as const, policy: "bookings:address", retryAfterSec: 240 })) });
+    const { client } = await connect(mode, deps);
+    const result = await client.callTool({
+      name: "book_appointment",
+      arguments: {
+        slug: BUSINESS.slug,
+        service_id: FADE_ID,
+        start: "2026-12-15T10:00:00-06:00",
+        customer_name: "Ana Ruiz",
+        customer_contact: "ana@example.com",
+        request_id: "9f8e7d6c-5b4a-4392-8170-6f5e4d3c2b1a",
+      },
+    });
+    expect(result.isError).toBe(true);
+    expect(result.structuredContent).toMatchObject({ error: "rate_limited", retry_after_seconds: 240 });
+    const text = (result.content as { text: string }[])[0].text;
+    expect(text).toContain("Nothing was booked");
+    expect(text).toContain("4 minutes");
+    expect(text).toContain(`https://book.example/b/${BUSINESS.slug}`); // the customer can book in their browser
+    expect(deps.limitToolCall).toHaveBeenCalledWith(
+      "book_appointment",
+      mode === "auto" ? "test-assistant/2.0.0" : USER_AGENT,
+    );
+    expect(deps.createBooking).not.toHaveBeenCalled();
+    expect(deps.logEvent).not.toHaveBeenCalled();
+  });
+
   it("still answers when the event log fails", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     const deps = fakeDeps({
@@ -154,6 +182,29 @@ describe("HTTP around the endpoint", () => {
     expect(body).toMatchObject({ jsonrpc: "2.0", id: null, error: { code: -32000 } });
     expect(body.error.message).toContain("booking page");
     expect(inner).not.toHaveBeenCalled();
+  });
+
+  it("answers 429 with Retry-After when the address is over its limit, without calling the MCP handler", async () => {
+    inner.mockClear();
+    const limit = vi.fn(() => ({ ok: false as const, policy: "mcp:address", retryAfterSec: 7 }));
+    const handler = serveAgentApi(inner, () => true, limit);
+    const response = await handler(new Request(ENDPOINT, { method: "POST", body: "{}" }));
+    expect(response.status).toBe(429);
+    expect(response.headers.get("retry-after")).toBe("7");
+    expect(response.headers.get("access-control-allow-origin")).toBe("*");
+    expect(response.headers.get("access-control-expose-headers")).toContain("Retry-After");
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    const body = await response.json();
+    expect(body).toMatchObject({ jsonrpc: "2.0", id: null, error: { code: -32000 } });
+    expect(body.error.message).toContain("7 seconds");
+    expect(inner).not.toHaveBeenCalled();
+    expect(limit).toHaveBeenCalledTimes(1);
+  });
+
+  it("checks the limit only while the endpoint is on", async () => {
+    const limit = vi.fn(() => ({ ok: true as const }));
+    await serveAgentApi(inner, () => false, limit)(new Request(ENDPOINT, { method: "POST", body: "{}" }));
+    expect(limit).not.toHaveBeenCalled();
   });
 
   it("answers CORS preflights without calling the MCP handler", async () => {

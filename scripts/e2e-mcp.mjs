@@ -8,7 +8,7 @@
 //
 //   AMPLIFY_BACKEND_URL=http://localhost:3001 AMPLIFY_BACKEND_PUBLISHABLE_KEY=hpk_v1.local \
 //   SITE_URL=http://localhost:3000 E2E_PASSWORD="$(openssl rand -base64 18)" \
-//   node scripts/e2e-mcp.mjs
+//   RATE_LIMIT_BYPASS_TOKEN=<the environment's token> node scripts/e2e-mcp.mjs
 //
 // The site must have AGENT_API_ENABLED=true and a MANAGE_LINK_SECRET. The
 // script deletes the business it creates (its services, hours, bookings and
@@ -34,6 +34,11 @@ const ZONE = "America/Chicago";
 const ASSISTANT = { name: "e2e-mcp", version: "1.0.0" };
 const ASSISTANT_LABEL = `${ASSISTANT.name}/${ASSISTANT.version}`;
 const LEGACY_USER_AGENT = `E2E-Legacy-Agent/0.1 (run ${RUN})`;
+// The environment's rate limit bypass token (never set on production), so
+// this run's quick bookings and cancellations aren't refused.
+const BYPASS = process.env.RATE_LIMIT_BYPASS_TOKEN;
+const BYPASS_HEADERS = BYPASS ? { "x-rate-limit-bypass": BYPASS } : {};
+if (!BYPASS) console.warn("RATE_LIMIT_BYPASS_TOKEN is not set: the rate limit may refuse some calls in this run.");
 
 let failures = 0;
 function check(name, ok, detail = "") {
@@ -54,7 +59,12 @@ async function http(method, path, { body, form, headers = {} } = {}) {
   } else if (form) {
     payload = new URLSearchParams(form); // sent as application/x-www-form-urlencoded
   }
-  const response = await fetch(`${SITE}${path}`, { method, headers, body: payload, redirect: "manual" });
+  const response = await fetch(`${SITE}${path}`, {
+    method,
+    headers: { ...BYPASS_HEADERS, ...headers },
+    body: payload,
+    redirect: "manual",
+  });
   const text = await response.text();
   let json = null;
   try {
@@ -164,7 +174,9 @@ try {
 
   // ---- Connect as an assistant would, in the 2026-07-28 protocol.
   assistant = new Client(ASSISTANT, { versionNegotiation: { mode: "auto" } });
-  await assistant.connect(new StreamableHTTPClientTransport(new URL(`${SITE}/api/mcp`)));
+  await assistant.connect(
+    new StreamableHTTPClientTransport(new URL(`${SITE}/api/mcp`), { requestInit: { headers: BYPASS_HEADERS } }),
+  );
   const server = assistant.getServerVersion();
   check("the server names itself", Boolean(server?.name && server?.title && server?.version), `${server?.name} "${server?.title}" ${server?.version}`);
   check("the server tells assistants how to book", (assistant.getInstructions() ?? "").includes("book_appointment"));

@@ -2,9 +2,10 @@ import { createMcpHandler } from "mcp-handler";
 import type { Implementation, StandardSchemaWithJSON } from "@modelcontextprotocol/server";
 import type { z } from "zod";
 import { MCP_SERVER_NAME, MCP_SERVER_VERSION, PRODUCT_NAME } from "@/lib/product";
+import type { Verdict } from "@/lib/rate-limit";
 import type { AgentEvent } from "@/lib/server/agent-events";
 import { agentClientName, CLIENT_INFO_KEY } from "./agent-client";
-import { TOOLS, type McpTool, type ToolDeps } from "./tools";
+import { rateLimited, TOOLS, type McpTool, type ToolDeps } from "./tools";
 
 // The MCP server behind /api/mcp, built with mcp-handler on the MCP SDK v2.
 // It is stateless: every HTTP request gets a fresh server, so it runs on
@@ -13,6 +14,8 @@ import { TOOLS, type McpTool, type ToolDeps } from "./tools";
 
 export interface McpEndpointDeps extends ToolDeps {
   logEvent(event: AgentEvent): Promise<void>;
+  /** The rate limit for one tool call by `agentClient`, from this request's address (lib/rate-limit.ts). */
+  limitToolCall(tool: string, agentClient: string | null): Verdict;
 }
 
 export const SERVER_INSTRUCTIONS =
@@ -43,6 +46,11 @@ function advertised(schema: z.ZodObject): StandardSchemaWithJSON<Record<string, 
 }
 
 async function runTool(tool: McpTool, args: unknown, deps: McpEndpointDeps, agentClient: string | null) {
+  const verdict = deps.limitToolCall(tool.name, agentClient);
+  // Refused before any database work, and not logged to agent_events, which
+  // would wake the database for every call of a flood.
+  if (!verdict.ok) return rateLimited(tool.name, verdict.retryAfterSec, args, deps);
+
   const run = await tool.run(args, deps, { agentClient });
   try {
     await deps.logEvent({ tool: tool.name, slug: run.slug, agentClient, outcome: run.outcome });
