@@ -414,3 +414,31 @@ On the owner's request, a check of week 3 against PLAN.md and the brief, plus an
 - `e2e-mcp`: 48 of 48.
 
 The 4 test owners, their 6 events and the test booking are deleted. Preview again holds just the 3 demo businesses, `jk` and Claude's week-2 search.
+
+### Production release: week 3 and the deep-check fixes
+
+The owner's yes (Dec 10) covered preview's build, 74386ca, with the demo businesses. Pushing to GitHub was to follow once production was verified.
+
+**Before**
+- Production served `f7s8cel7r1`, the rate-limit release.
+- Its one business, `ageny`, passes the new category check. The four migrations add three columns to it with defaults (calendar feed off, feed version 0, not a demo) and change nothing else; its 2 bookings stay as they were.
+- Production gets its own URL from `AMPLIFY_APP_URL`, so it needs no `SITE_URL`. It has no rate-limit bypass token, by choice.
+
+**Deploy:** `aws amplifygen3 deploy -e production` succeeded in 37 s, with 4 migrations applied and 9 skipped. The new deployment is `0zagvmo8p2`. A web rollback to `f7s8cel7r1` would leave the four migrations in place.
+
+**Demo:** the demo owner was created with `--email-verified` and a random password nobody saw. The seed added the 3 businesses, 10 services, 19 rows of hours, 39 sample bookings and 60 sample events.
+
+**Checks**
+- `e2e-rate-limits` wasn't run: its header says never on production, since it can use up this machine's address's booking allowance there for a day. A one-off check (not in the repo) covered the two old holes instead:
+  - MCP `book_appointment` with today's sample request id and another contact got `request_id_reused`, with no confirmation code.
+  - One assistant name was refused at call 51 of a minute's tool calls, and another name at the same address still got through. A refusal at 41 would have meant one server instance; with two, no instance saw more than 50 calls, under the address's 60, so the refusal came from the per-assistant limit.
+- `e2e-demo`: 26 of 26. It covers `robots.txt`, the security headers, the replay refusal through the web API, the booking reaching `/demo` after 5.0 s as "Quinn D.", and assistants named only from the list.
+- The home page links to the featured demo, `/demo` and `/llms.txt`. `/llms.txt` has the try-it section, and its links use production's own host (plus the GitHub repo).
+- Checks that create no data:
+  - `/`, `/dashboard` and `/login` answer 200.
+  - `/api/mcp` answers 405 to GET, its preflight 204, and `tools/list` lists the five tools.
+  - A made-up manage link and a made-up calendar link answer 404, and the cron route 401 without its secret.
+  - The demo booking page is `noindex`.
+- `e2e-booking` and `e2e-mcp` weren't run on production: without a bypass token they'd hit the limits, and they publish test businesses on the judges' site. Preview passed both on the same build.
+
+**Cleanup:** the 55 test events and the one test booking are deleted. Production holds `ageny` with its 2 bookings, the 3 demo businesses with their samples, the demo owner, and the week-2 `release-check/1.0` event.
