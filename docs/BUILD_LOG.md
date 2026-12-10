@@ -360,3 +360,17 @@ So a judge, or an owner deciding whether to sign up, can try the whole loop with
 - **The way in**: the home page has "Try it first, with no sign-up", linking to the featured demo's booking page and to `/demo`.
 - **Tests:** `npm test` 138 (first name and initial; demo marking in both MCP tools). New `scripts/e2e-demo.mjs` (21 checks; it signs up no one, books once and cancels). Locally, all four e2e scripts pass. In the built-in browser, from the home page: booking a demo haircut took 26 seconds, including the tools' own delays, and it showed up in `/demo` as "Visitor T." next to the samples.
 - **Production** gets the demo owner and seed only with the owner's go-ahead.
+
+### Preview milestone: week 3 without Bedrock
+
+- **Deploy** to preview: deployment ef558cn2kf, 40 s, 3 migrations applied (`assistant_stats`, the calendar feed columns, `is_demo` with `private.refresh_demo()`), 9 skipped. `npm run build` was clean first, and `git status --ignored` showed no secrets in the folder that would be uploaded.
+- **Demo seeded on preview**: `demo-owner@example.com` (random password, piped in), then `scripts/demo-seed.sql`: 3 businesses, 10 services, 19 opening-hour rows and 39 sample bookings.
+- **End-to-end on preview**, once each:
+  - `e2e-demo`: 21 of 21. A booking at the demo barbershop showed up in `/demo` after 2.9 s, as "Quinn D.", with no contact or code; then the visitor cancelled it.
+  - `e2e-booking`: 32 of 32.
+  - `e2e-mcp`: 48 of 48, including the 30-day assistant stats under row level security and the 7 calendar feed checks (signed link, tampered link 404, new link retires the old one, off means 404).
+  - `e2e-rate-limits`: **no limit answered 429** in that run. It ran right after the other two, and preview's logs show at least 7 server instances had started by then (each logs one "rate limits: client address from cloudfront-viewer-address" line when it starts). Each instance counts on its own, so 41 booking attempts and 481 MCP requests never reached any one instance's limit. This is the per-instance trade-off from the rate-limit section, at a bigger scale than the 2 instances seen before: with N warm instances a client gets up to N times the limit. The script now says so when it sees no 429 at all, and its header says to run it on a quiet deployment first.
+  - `e2e-rate-limits` again, alone, after 15 quiet minutes: 11 of 11. The booking and cancel limits refused the 11th request exactly, forged address headers and a wrong bypass token were still refused, and the 120-a-minute MCP limit answered 429 after 220 requests (2 instances counting).
+  - So the limits work as built, and stay per instance. If they need to hold however many instances run, the counts have to move somewhere shared; that's a decision for later, since every option costs either database work per request or a paid-plan firewall.
+- **Clean-up**: the 4 test owners (all `@example.com`) are deleted, with the businesses they made, and so are the 14 `agent_events` rows the runs left (the re-run left none). Preview now holds the 3 demo businesses with their samples, the `jk` business from Dec 9, and Claude's one search from week 2.
+- In the built-in browser, `/demo` on preview shows the samples, live.

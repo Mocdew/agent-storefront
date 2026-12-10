@@ -14,6 +14,10 @@
 // is logged in agent_events under the client name the script prints, with no
 // business and no customer data; delete any such rows afterwards with
 //   aws amplifygen3 db query --env preview "delete from public.agent_events where agent_client = '<name>'"
+// On a deployment, run it on a quiet one, before the other end-to-end scripts:
+// they make Amplify start more server instances, and the request budget below
+// may not fill all of them (on Dec 10, after them, at least 7 were running and
+// no limit answered 429).
 // Locally the dev server takes X-Forwarded-For from the client, so each run
 // sends a made-up documentation address of its own and starts with fresh
 // limits; the other end-to-end scripts keep theirs.
@@ -205,5 +209,11 @@ try {
 }
 
 console.log(`\nagent_events rows from this run are under agent_client '${ASSISTANT}'.`);
+if (failures && !LOCAL) {
+  console.log(
+    "If no limit answered 429 at all, the requests were probably spread over many server instances, each counting on " +
+      "its own. Run this again on a quiet deployment, before the other end-to-end scripts.",
+  );
+}
 console.log(failures ? `\n${failures} check(s) failed.` : "\nAll checks passed.");
 process.exitCode = failures ? 1 : 0;
