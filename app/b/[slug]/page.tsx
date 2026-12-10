@@ -31,6 +31,8 @@ export async function generateMetadata(props: PageProps<"/b/[slug]">): Promise<M
     title: { absolute: `${business.name}: book online` },
     description:
       business.description ?? `Book an appointment at ${business.name}${place ? ` in ${place}` : ""}.`,
+    // A demo business is made up: keep it out of search engines' results.
+    ...(business.isDemo ? { robots: { index: false, follow: true } } : {}),
   };
 }
 
@@ -50,10 +52,25 @@ export default async function BusinessPage(props: PageProps<"/b/[slug]">) {
 
   return (
     <main className="min-h-screen bg-stone-50 text-stone-900">
-      <script
-        type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: jsonLdText(businessJsonLd(business, pageUrl)) }}
-      />
+      {!business.isDemo && (
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{ __html: jsonLdText(businessJsonLd(business, pageUrl)) }}
+        />
+      )}
+
+      {business.isDemo && (
+        <div role="note" className="border-b border-amber-200 bg-amber-50">
+          <div className="mx-auto max-w-5xl px-5 py-3 text-sm text-amber-950">
+            <strong className="font-semibold">Demo business.</strong> It’s made up, so bookings here are practice, not
+            real appointments. Use any name and an @example.com email; nobody will contact you. Then{" "}
+            <Link href={`/demo?b=${business.slug}`} className="font-medium underline underline-offset-2">
+              see your booking in the owner’s view
+            </Link>
+            .
+          </div>
+        </div>
+      )}
 
       <header className="border-b border-stone-200 bg-white">
         <div className="mx-auto max-w-5xl px-5 py-10 sm:py-14">

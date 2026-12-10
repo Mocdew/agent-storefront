@@ -48,6 +48,8 @@ export interface PublicBusiness {
   horizonDays: number;
   services: PublicService[];
   hours: OpeningWindow[];
+  /** A demo business (scripts/demo-seed.sql): bookings there are practice. */
+  isDemo?: boolean;
 }
 
 interface BusinessRow {
@@ -69,6 +71,7 @@ interface BusinessRow {
   booking_mode: "auto" | "approve";
   lead_time_min: number;
   horizon_days: number;
+  is_demo: boolean;
   services: {
     id: string;
     name: string;
@@ -87,7 +90,7 @@ export async function getPublicBusiness(slug: string): Promise<PublicBusiness | 
   const { rows } = await db.query<BusinessRow>(
     `select b.slug, b.name, b.category, b.description, b.phone, b.email, b.website,
             b.address, b.city, b.region, b.postal_code, b.country, b.lat, b.lng,
-            b.timezone, b.booking_mode, b.lead_time_min, b.horizon_days,
+            b.timezone, b.booking_mode, b.lead_time_min, b.horizon_days, b.is_demo,
             coalesce((select json_agg(json_build_object(
                         'id', s.id, 'name', s.name, 'description', s.description,
                         'duration_min', s.duration_min, 'price_cents', s.price_cents,
@@ -132,6 +135,7 @@ export async function getPublicBusiness(slug: string): Promise<PublicBusiness | 
       currency: service.currency,
     })),
     hours: row.hours,
+    isDemo: row.is_demo,
   };
 }
 
@@ -356,6 +360,8 @@ export interface BusinessMatch {
   distanceKm: number | null;
   /** Services matching the query first, at most five. */
   services: MatchedService[];
+  /** A demo business (scripts/demo-seed.sql): bookings there are practice. */
+  isDemo: boolean;
 }
 
 /** A business or service counts as a match when the query's words score this on average (pg_trgm word similarity). */
@@ -393,6 +399,7 @@ interface MatchRow {
   timezone: string;
   booking_mode: "auto" | "approve";
   distance_km: number | null;
+  is_demo: boolean;
   services: {
     id: string;
     name: string;
@@ -405,7 +412,8 @@ interface MatchRow {
 }
 
 /**
- * Published businesses matching a search, best first, at most 10. Each word of
+ * Published businesses matching a search, best first, at most 10, real ones
+ * before demo ones. Each word of
  * the query is scored against the business's name, category, city and
  * description and its services' names, tags and descriptions (pg_trgm, so
  * "fades" still finds "Skin Fade"); a business matches when its words score
@@ -426,7 +434,7 @@ export async function findBusinesses(search: BusinessSearch): Promise<BusinessMa
      ),
      candidates as (
        select b.id, b.slug, b.name, b.category, b.description, b.city, b.region, b.country, b.timezone,
-              b.booking_mode,
+              b.booking_mode, b.is_demo,
               case when $5::float8 is null or b.lat is null or b.lng is null then null
                    else 2 * 6371 * asin(sqrt(
                           power(sin(radians(b.lat - $5::float8) / 2), 2) +
@@ -478,7 +486,7 @@ export async function findBusinesses(search: BusinessSearch): Promise<BusinessMa
          from candidates c
      )
      select bs.slug, bs.name, bs.category, bs.description, bs.city, bs.region, bs.country, bs.timezone,
-            bs.booking_mode, bs.distance_km,
+            bs.booking_mode, bs.distance_km, bs.is_demo,
             coalesce((select json_agg(json_build_object(
                         'id', ss.id, 'name', ss.name, 'description', ss.description,
                         'duration_min', ss.duration_min, 'price_cents', ss.price_cents,
@@ -488,7 +496,7 @@ export async function findBusinesses(search: BusinessSearch): Promise<BusinessMa
        from business_scores bs
       where (cardinality($1::text[]) = 0 or bs.score >= $10::float8)
         and ($5::float8 is null or bs.distance_km <= $7::float8)
-      order by bs.score desc, bs.distance_km nulls last, bs.name
+      order by bs.is_demo, bs.score desc, bs.distance_km nulls last, bs.name
       limit $9`,
     [
       words,
@@ -524,5 +532,6 @@ export async function findBusinesses(search: BusinessSearch): Promise<BusinessMa
       currency: service.currency,
       matchesQuery: words.length > 0 && service.score >= MATCH_SCORE,
     })),
+    isDemo: row.is_demo,
   }));
 }

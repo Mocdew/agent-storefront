@@ -58,6 +58,8 @@ export const POLICIES = {
   cancelsPerAssistant: { name: "cancels:assistant", rates: [{ max: 60, perMs: 10 * MINUTE }] },
   /** Calendar feed fetches with a valid link, per client address. Calendar apps check every hour or so. */
   calendarFeeds: { name: "calendar:address", rates: [{ max: 30, perMs: MINUTE }, { max: 300, perMs: HOUR }] },
+  /** The demo owner view's data that got past the edge cache, per client address. It polls every 10 seconds. */
+  demoViews: { name: "demo:address", rates: [{ max: 60, perMs: MINUTE }, { max: 1000, perMs: HOUR }] },
 } satisfies Record<string, Policy>;
 
 interface Bucket {
@@ -244,6 +246,10 @@ export function cancelChecks(address: string): Check[] {
 
 export function calendarChecks(address: string): Check[] {
   return [{ policy: POLICIES.calendarFeeds, key: address }];
+}
+
+export function demoChecks(address: string): Check[] {
+  return [{ policy: POLICIES.demoViews, key: address }];
 }
 
 /** 42 -> "42 seconds", 300 -> "5 minutes", 7200 -> "2 hours". */

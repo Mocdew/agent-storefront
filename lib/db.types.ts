@@ -130,6 +130,7 @@ export type Database = {
           email: string | null
           horizon_days: number
           id: string
+          is_demo: boolean
           lat: number | null
           lead_time_min: number
           lng: number | null
@@ -158,6 +159,7 @@ export type Database = {
           email?: string | null
           horizon_days?: number
           id?: string
+          is_demo?: boolean
           lat?: number | null
           lead_time_min?: number
           lng?: number | null
@@ -186,6 +188,7 @@ export type Database = {
           email?: string | null
           horizon_days?: number
           id?: string
+          is_demo?: boolean
           lat?: number | null
           lead_time_min?: number
           lng?: number | null

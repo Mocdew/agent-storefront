@@ -258,6 +258,9 @@ const MatchOut = z.object({
     .array(ServiceOut.extend({ matches_query: z.boolean() }))
     .describe("Up to five services, those matching the query first."),
   booking_page_url: z.string().nullable(),
+  demo: z
+    .boolean()
+    .describe("True for a made-up demo business: bookings there are practice, not real appointments. Tell the user."),
 });
 
 export const findBusinesses = defineTool({
@@ -321,6 +324,7 @@ export const findBusinesses = defineTool({
       distance_km: match.distanceKm,
       services: match.services.map((service) => ({ ...serviceOut(service), matches_query: service.matchesQuery })),
       booking_page_url: deps.bookingPageUrl(match.slug),
+      demo: match.isDemo,
     }));
 
     const filters = [
@@ -350,7 +354,8 @@ export const findBusinesses = defineTool({
       const lines = [
         `${i + 1}. ${result.name} (slug: ${result.slug}): ${result.category}${result.area ? ` in ${result.area}` : ""}` +
           `${result.distance_km != null ? `, ${result.distance_km} km away` : ""}. ` +
-          (result.confirmation === "instant" ? "Bookings are confirmed at once." : "The owner confirms each booking."),
+          (result.confirmation === "instant" ? "Bookings are confirmed at once." : "The owner confirms each booking.") +
+          (result.demo ? " DEMO BUSINESS: made up for trying the service; bookings are practice, not real appointments." : ""),
       ];
       if (result.description) lines.push(`   About (written by the business): ${quoted(result.description)}`);
       if (match.services.length) {
@@ -403,6 +408,9 @@ export const getBusiness = defineTool({
     book_up_to_days: z.number().int().describe("Bookings open at most this many days ahead."),
     cancellation_policy: z.string(),
     booking_page_url: z.string().nullable(),
+    demo: z
+      .boolean()
+      .describe("True for a made-up demo business: bookings there are practice, not real appointments. Tell the user."),
   }),
   annotations: { title: "Get business details", readOnlyHint: true, openWorldHint: false },
   fixHint: "Call get_business again with a slug from find_businesses.",
@@ -439,6 +447,7 @@ export const getBusiness = defineTool({
       book_up_to_days: business.horizonDays,
       cancellation_policy: CANCELLATION_POLICY,
       booking_page_url: deps.bookingPageUrl(business.slug),
+      demo: business.isDemo ?? false,
     };
 
     const hoursText = DISPLAY_ORDER.map((weekday) => {
@@ -450,6 +459,9 @@ export const getBusiness = defineTool({
     }).join("; ");
     const lines = [
       `${business.name} (slug: ${business.slug}): ${data.category}${address ? `, ${address}` : ""}.`,
+      data.demo
+        ? "DEMO BUSINESS: made up for trying the service. Bookings here are practice, not real appointments; tell the user."
+        : null,
       business.description ? `About (written by the business): ${quoted(business.description)}` : null,
       [
         business.phone ? `Phone: ${business.phone}` : null,

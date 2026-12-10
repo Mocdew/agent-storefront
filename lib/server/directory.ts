@@ -8,11 +8,18 @@ import { database } from "./db";
 
 export async function listPublishedBusinesses(limit = 200): Promise<DirectoryEntry[]> {
   const db = await database();
-  const { rows } = await db.query<{ slug: string; name: string; category: string; city: string | null; region: string | null }>(
-    `select slug, name, category, city, region
+  const { rows } = await db.query<{
+    slug: string;
+    name: string;
+    category: string;
+    city: string | null;
+    region: string | null;
+    is_demo: boolean;
+  }>(
+    `select slug, name, category, city, region, is_demo
        from public.businesses
       where published
-      order by name, slug
+      order by is_demo, name, slug
       limit $1`,
     [limit],
   );
@@ -22,6 +29,6 @@ export async function listPublishedBusinesses(limit = 200): Promise<DirectoryEnt
     category: row.category,
     city: cleanText(row.city, 100),
     region: cleanText(row.region, 100),
-    demo: false,
+    demo: row.is_demo,
   }));
 }

@@ -16,6 +16,7 @@ Make an independent appointment business bookable by AI assistants in five minut
 - **The owner's view of AI assistants.** Bookings made through an assistant carry an "AI assistant" badge with its name, and a 30-day summary shows which assistants checked times and booked. The bookings list updates itself every 10 seconds while the owner is on the page.
 - **A calendar feed** for Google Calendar, Apple Calendar or Outlook, behind a private signed link the owner can replace or turn off from the dashboard.
 - **An "Add to your assistant" kit** in the dashboard: the booking page link, the connector link customers add to their AI assistant, a QR code, and a printable shop-window sign (`/b/<slug>/sign`). Every booking page also explains how to book through an assistant.
+- **A demo you can try without signing up.** Three made-up businesses in Austin, TX, named "(Demo)", take bookings on their pages and through the MCP endpoint, and `/demo` shows the owner's view of them, read-only: bookings arriving every few seconds, with the assistant badge and stats. Customers show there as first name and initial only. Assistants and `/llms.txt` are told these businesses are demos, and their pages stay out of search engines.
 - **`/llms.txt`**, which explains the site, the MCP tools and the published businesses to AI assistants and reviewers.
 - **Rate limits** on `/api/mcp`, `/api/bookings` and `/api/manage/cancel`, per address and per assistant. A refused request gets 429 with `Retry-After` (or, for a tool call, an error result saying when to try again) and never reaches the database.
 
@@ -42,6 +43,13 @@ aws amplifygen3 local run
 `local run` starts a local backend (Postgres, sign-in and the Data API) in Docker, plus the dev server at http://localhost:3000.
 
 `local run` applies the migrations in `migrations/`. Open http://localhost:3000, sign up, and set up a business from the dashboard.
+
+To add the demo businesses, create their owner (an account nobody signs in to) and run the seed. Running it again adds nothing twice:
+
+```bash
+printf %s "$(openssl rand -base64 24)" | aws amplifygen3 local backend user create --email demo-owner@example.com --name "Demo owner" --email-verified
+aws amplifygen3 local db query --file scripts/demo-seed.sql
+```
 
 ## Tests
 
@@ -72,6 +80,8 @@ A third check, `npm run test:e2e:limits`, sends requests until each limit answer
 ```bash
 SITE_URL=http://localhost:3000 npm run test:e2e:limits
 ```
+
+`npm run test:e2e:demo` checks the demo where the seed has run: the home page's links, the demo banner, a booking that shows up in `/demo` as first name and initial only and is then cancelled, and the demo marking in the MCP tools and `llms.txt`. It needs only `SITE_URL` (and `RATE_LIMIT_BYPASS_TOKEN` where set) and signs up no one; delete its two logged MCP calls afterwards, as the script's header says.
 
 To run any of them against a preview deployment, take `AMPLIFY_BACKEND_URL` and `AMPLIFY_BACKEND_PUBLISHABLE_KEY` from `aws amplifygen3 deployment get -e preview --output json` and set `SITE_URL` to the preview URL. Never run them against production. `scripts/edge-cache-check.mjs` measures, on a deployment, how long cached open times and booking pages stay stale.
 
@@ -107,7 +117,7 @@ Set these in each environment, then redeploy: variables take effect on the next 
 
 ## Keep-alive
 
-On the free plan, Amplify pauses the whole backend once none of its environments has been used for 7 days. To prevent that, [`.github/workflows/keep-alive.yml`](.github/workflows/keep-alive.yml) calls `/api/cron/daily` once a day, and that route runs one database query. It needs these settings:
+On the free plan, Amplify pauses the whole backend once none of its environments has been used for 7 days. To prevent that, [`.github/workflows/keep-alive.yml`](.github/workflows/keep-alive.yml) calls `/api/cron/daily` once a day, and that route runs one database query. The same call tidies the demo: it removes visitors' demo bookings a day after they end (or are cancelled) and adds the next few days' sample bookings. It needs these settings:
 
 - **GitHub repository secrets:** `KEEPALIVE_URL` (the base URL to ping) and `CRON_SECRET`.
 - **Amplify secret:** the same `CRON_SECRET`, set with `aws amplifygen3 var set CRON_SECRET --secret`.

@@ -60,6 +60,7 @@ export const MATCH: BusinessMatch = {
     { ...BUSINESS.services[0], matchesQuery: true },
     { ...BUSINESS.services[1], matchesQuery: false },
   ],
+  isDemo: false,
 };
 
 function iso(instant: DateTime): string {

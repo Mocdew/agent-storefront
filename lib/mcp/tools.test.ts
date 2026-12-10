@@ -8,6 +8,7 @@ import {
   CUSTOMER_BOOKING,
   FADE_ID,
   fakeDeps,
+  MATCH,
   NOW,
   slot,
   TRIM_ID,
@@ -111,6 +112,17 @@ describe("find_businesses", () => {
     expect(slug).toBeNull();
   });
 
+  it("marks demo businesses, in the data and in the text", async () => {
+    const deps = fakeDeps({ findBusinesses: vi.fn(async () => [{ ...MATCH, isDemo: true }]) });
+    const { data, text } = await run(findBusinesses, { query: "skin fade" }, deps);
+    expect(data.results[0].demo).toBe(true);
+    expect(text).toContain("DEMO BUSINESS");
+
+    const real = await run(findBusinesses, { query: "skin fade" });
+    expect(real.data.results[0].demo).toBe(false);
+    expect(real.text).not.toContain("DEMO");
+  });
+
   it("suggests what to change when nothing matches", async () => {
     const deps = fakeDeps({ findBusinesses: vi.fn(async () => []) });
     const result = await run(findBusinesses, { query: "skin fade", near: { lat: 30.27, lng: -97.74 } }, deps);
@@ -170,6 +182,15 @@ describe("get_business", () => {
     expect(text).toContain(`Time zone: ${ZONE}`);
     expect(outcome).toBe("ok");
     expect(slug).toBe(BUSINESS.slug);
+  });
+
+  it("says when the business is a demo", async () => {
+    const deps = fakeDeps({ getBusiness: vi.fn(async () => ({ ...BUSINESS, isDemo: true })) });
+    const { data, text } = await run(getBusiness, { slug: BUSINESS.slug }, deps);
+    expect(data.demo).toBe(true);
+    expect(text).toContain("DEMO BUSINESS");
+    const real = await run(getBusiness, { slug: BUSINESS.slug });
+    expect(real.data.demo).toBe(false);
   });
 
   it("tells the assistant to search when the slug is unknown", async () => {

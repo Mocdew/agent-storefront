@@ -7,6 +7,10 @@ import { createDatabaseConnector } from "@aws-amplifygen3/db-js";
 // branches has been used for 7 days, and a paused backend serves nothing
 // until someone runs `aws amplifygen3 backend resume`. One real query a day
 // keeps it from pausing.
+//
+// It also tidies the demo businesses (private.refresh_demo, in the
+// add_demo_businesses migration): it removes what visitors booked there once
+// it's a day old and adds the next few days' sample bookings.
 
 const NO_STORE = { "Cache-Control": "no-store" };
 
@@ -27,10 +31,19 @@ export async function GET(request: Request) {
 
   const started = Date.now();
   let client: pg.Client | undefined;
+  let demo: Record<string, number> | "failed";
   try {
     client = new pg.Client(await createDatabaseConnector().pgConfig());
     await client.connect();
     await client.query("select 1");
+    try {
+      const { rows } = await client.query<{ refresh_demo: Record<string, number> }>("select private.refresh_demo()");
+      demo = rows[0].refresh_demo;
+    } catch (error) {
+      // The keep-alive still counts; the demo is tidied again tomorrow.
+      console.error("demo refresh failed", error);
+      demo = "failed";
+    }
   } catch (error) {
     // Details go to the app's runtime logs only: this response can end up in a public workflow log.
     console.error("keep-alive query failed", error);
@@ -39,5 +52,5 @@ export async function GET(request: Request) {
     await client?.end().catch(() => {});
   }
 
-  return Response.json({ ok: true, ms: Date.now() - started }, { headers: NO_STORE });
+  return Response.json({ ok: true, ms: Date.now() - started, demo }, { headers: NO_STORE });
 }

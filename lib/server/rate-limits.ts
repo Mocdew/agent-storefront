@@ -4,6 +4,7 @@ import {
   bypassMatches,
   calendarChecks,
   cancelChecks,
+  demoChecks,
   clientAddress,
   mcpRequestChecks,
   RateLimiter,
@@ -103,4 +104,9 @@ export function limitCancel(request: Request): Verdict {
 export function limitCalendarFeed(request: Request): Verdict {
   const client = clientOf(request);
   return limit(client, calendarChecks(client.address));
+}
+
+export function limitDemoView(request: Request): Verdict {
+  const client = clientOf(request);
+  return limit(client, demoChecks(client.address));
 }

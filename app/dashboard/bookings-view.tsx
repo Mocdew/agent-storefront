@@ -19,6 +19,8 @@ export interface BookingItem {
   source: string;
   agent_client: string | null;
   services: { name: string } | null;
+  /** A small label after the status, such as "Sample" in the demo. */
+  tag?: string;
 }
 
 const STATUS_STYLE: Record<string, string> = {
@@ -116,6 +118,9 @@ export function BookingDays<T extends BookingItem>({
                         {STATUS_LABEL[booking.status] ?? booking.status}
                       </span>
                       {booking.source === "agent" && <AssistantBadge agentClient={booking.agent_client} />}
+                      {booking.tag && (
+                        <span className="rounded-full border border-stone-300 px-2 py-0.5 text-xs text-stone-600">{booking.tag}</span>
+                      )}
                       {isNew && <span className="text-xs font-semibold text-teal-800 uppercase">New</span>}
                     </p>
                     <p className="mt-0.5 text-stone-600">
