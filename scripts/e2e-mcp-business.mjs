@@ -20,9 +20,9 @@
 //   delete from public.agent_events where agent_client = 'e2e-mcp-business/1.0.0' and business_id is null;
 // (local: aws amplifygen3 local db query "<sql>"; preview: aws amplifygen3 db query --env preview "<sql>")
 
-import { createClientFromEnv } from "@aws-amplifygen3/backend-client-js";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { DateTime } from "luxon";
+import { createTestOwner } from "./lib/test-owner.mjs";
 
 const SITE = process.env.SITE_URL?.replace(/\/$/, "");
 const PASSWORD = process.env.E2E_PASSWORD;
@@ -122,15 +122,9 @@ async function createBusiness({ slug, name, category, description, service }) {
 }
 
 try {
-  owner = createClientFromEnv();
   ownerEmail = `e2e-mcp-business-${RUN}@example.com`;
   console.log("test user:", ownerEmail);
-  const up = await owner.auth.signUp.email({ email: ownerEmail, password: PASSWORD, name: "E2E business endpoint" });
-  if (up.error) throw new Error(`sign-up: ${up.error.code} ${up.error.message}`);
-  if (!up.data.session) {
-    const signIn = await owner.auth.signIn.email({ email: ownerEmail, password: PASSWORD });
-    if (signIn.error) throw new Error(`sign-in: ${signIn.error.code} ${signIn.error.message}`);
-  }
+  owner = await createTestOwner(ownerEmail, PASSWORD, "E2E business endpoint");
 
   // Two published businesses: the barbershop whose endpoint is under test, and a spa next door.
   const barber = await createBusiness({

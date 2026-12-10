@@ -9,8 +9,8 @@
 //   AMPLIFY_BACKEND_URL=<deployment's> AMPLIFY_BACKEND_PUBLISHABLE_KEY=<deployment's> \
 //   SITE_URL=<preview URL> E2E_PASSWORD="$(openssl rand -base64 18)" node scripts/edge-cache-check.mjs
 
-import { createClientFromEnv } from "@aws-amplifygen3/backend-client-js";
 import { DateTime } from "luxon";
+import { createTestOwner } from "./lib/test-owner.mjs";
 
 const SITE = process.env.SITE_URL?.replace(/\/$/, "");
 const PASSWORD = process.env.E2E_PASSWORD;
@@ -43,15 +43,13 @@ async function get(path) {
 
 const show = (label, r) => console.log(`${label.padEnd(44)} ${r.status}  x-cache: ${r.cache}  age: ${r.age}  ${r.ms} ms  [${r.control}]`);
 
-const owner = createClientFromEnv();
+let owner;
 const email = `edge-${RUN}@example.com`;
 console.log("test user:", email);
 let businessId;
 
 try {
-  const up = await owner.auth.signUp.email({ email, password: PASSWORD, name: "Edge check" });
-  if (up.error) throw new Error(`sign-up: ${up.error.code}`);
-  if (!up.data.session) must(await owner.auth.signIn.email({ email, password: PASSWORD }), "sign-in");
+  owner = await createTestOwner(email, PASSWORD, "Edge check");
   const token = async () => (await owner.auth.getSession()).data.session?.access_token;
   const revalidate = async () =>
     fetch(`${SITE}/api/owner/revalidate`, {
